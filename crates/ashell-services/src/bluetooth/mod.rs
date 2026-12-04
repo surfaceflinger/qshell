@@ -111,6 +111,25 @@ impl Sources {
     }
 }
 
+/// BlueZ can leave the rfkill soft block it set when the adapter powered off,
+/// and then refuses to power it on: older BlueZ, or a block set by another
+/// client. Lift it first; without write access, the D-Bus call still tries.
+async fn set_powered(bluetooth: &BluetoothDbus<'_>, powered: bool) -> anyhow::Result<()> {
+    if powered {
+        match rfkill::Control::open() {
+            Ok(control) => {
+                if let Err(err) = control.set_soft_blocks(&[Kind::Bluetooth], false) {
+                    warn!("Bluetooth: failed to unblock the radio: {err}");
+                }
+            }
+            Err(err) => warn!("Bluetooth: failed to open /dev/rfkill: {err}"),
+        }
+    }
+
+    bluetooth.set_powered(powered).await?;
+    Ok(())
+}
+
 #[derive(Debug, Clone)]
 pub struct Bluetooth {
     conn: zbus::Connection,
@@ -206,10 +225,10 @@ impl Bluetooth {
                 match Self::read_data(&self.conn, soft_blocked_now()).await?.state {
                     BluetoothState::Unavailable => {}
                     BluetoothState::Active => bluetooth.set_powered(false).await?,
-                    BluetoothState::Inactive => bluetooth.set_powered(true).await?,
+                    BluetoothState::Inactive => set_powered(&bluetooth, true).await?,
                 }
             }
-            BluetoothCommand::SetPowered(powered) => bluetooth.set_powered(powered).await?,
+            BluetoothCommand::SetPowered(powered) => set_powered(&bluetooth, powered).await?,
             BluetoothCommand::StartDiscovery => {
                 bluetooth.start_discovery().await?;
                 tokio::time::sleep(DISCOVERY_DURATION).await;

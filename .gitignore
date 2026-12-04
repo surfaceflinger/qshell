@@ -1,5 +1,6 @@
 /target
 vendor
+compile_commands.json
 
 # Nix build result symlinks
 /result
@@ -31,3 +32,7 @@ website/src/pages/changelog.md
 # Claude Code's local state
 .claude/settings.local.json
 .claude/worktrees/
+
+# Python bytecode
+__pycache__/
+*.pyc

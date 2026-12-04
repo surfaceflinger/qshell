@@ -10,54 +10,33 @@ on:
       - synchronize
       - ready_for_review
 
-env:
-  CARGO_TERM_COLOR: always
+permissions:
+  contents: read
 
 jobs:
-  checks:
+  check:
     runs-on: ubuntu-24.04
 
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: dorny/paths-filter@v4
-        id: filter
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          filters: |
-            code:
-              - 'src/**'
-              - 'crates/**'
-              - 'assets/**'
-              - 'build.rs'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - '.github/workflows/ci.yml'
+          persist-credentials: false
 
-      - name: Install dependencies
-        if: steps.filter.outputs.code == 'true'
-        run: |
-          export DEBIAN_FRONTEND=noninteractive
-          sudo apt-get update
-          sudo apt-get install -y pkg-config llvm-dev libclang-dev clang libxkbcommon-dev libwayland-dev dbus libpipewire-0.3-dev libpulse-dev libudev-dev
+      - uses: nixbuild/nix-quick-install-action@9f63be77f412a248c9d9a65a4c82cf066cdf8f0c # v35
 
-      - uses: Swatinem/rust-cache@v2
-        if: steps.filter.outputs.code == 'true'
+      - name: Restore and save Nix store
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
         with:
-          # save only on main so PRs restore the shared cache
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('**/*.nix', '**/flake.lock', 'Cargo.lock') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+          purge: ${{ github.ref == 'refs/heads/main' }}
+          purge-prefixes: nix-${{ runner.os }}-
+          purge-created: 0
+          purge-primary-key: never
+          gc-max-store-size-linux: 5368709120
 
-      - name: Format
-        if: steps.filter.outputs.code == 'true'
-        run: cargo fmt --all -- --check
+      - name: Build package
+        run: nix build .#default
 
-      - name: Clippy
-        if: steps.filter.outputs.code == 'true'
-        run: cargo clippy --workspace --all-features -- -D warnings
-
-      - name: Test
-        if: steps.filter.outputs.code == 'true'
-        run: cargo test --workspace --all-features
-
-      - name: Build
-        if: steps.filter.outputs.code == 'true'
-        run: cargo build
+      - name: Checks
+        run: nix develop -c make check

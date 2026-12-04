@@ -412,11 +412,41 @@ impl NetworkBackend for NetworkDbus<'_> {
                 .activate_connection(vpn.path.clone(), object_path("/"), object_path("/"))
                 .await?;
         }
+        Ok(())
+    }
 
+    async fn disconnect_access_point(&self, access_point: &AccessPointData) -> anyhow::Result<()> {
+        let objects = self.objects().await?;
+        let connection = objects.iter().find_map(|(path, interfaces)| {
+            let active = interfaces.get(ACTIVE_CONNECTION)?;
+            let id: &str = property(active, "Id")?;
+            let kind: &str = property(active, "Type")?;
+            (id == access_point.ssid && kind == "802-11-wireless").then(|| path.clone())
+        });
+
+        match connection {
+            Some(path) => {
+                debug!("Deactivating Wi-Fi: {path:?}");
+                self.nm.deactivate_connection(path).await?;
+                Ok(())
+            }
+            None => anyhow::bail!("'{}' is not connected", access_point.ssid),
+        }
+    }
+
+    async fn forget_access_point(&self, access_point: &AccessPointData) -> anyhow::Result<()> {
+        let conn = self.nm.inner().connection();
+        let objects = self.objects().await?;
+        let Some(path) = self.find_connection(&objects, &access_point.ssid).await? else {
+            anyhow::bail!("'{}' has no saved profile", access_point.ssid);
+        };
+
+        debug!("Forgetting Wi-Fi: {path:?}");
+        connection_settings(conn, &path).await?.delete().await?;
+        self.profiles.lock().invalidate(&path);
         Ok(())
     }
 }
-
 /// The event a `PropertiesChanged` of NetworkManager stands for, if it touches
 /// something `NetworkData` shows. A finished scan leaves the pending ones.
 fn event(signal: &PropertiesChanged, pending_scans: &PendingScans) -> Option<Event> {
@@ -747,13 +777,16 @@ fn access_points(
             let (false, Some(strength)) = (ssid.is_empty(), property::<u8>(ap, "Strength")) else {
                 continue;
             };
+            let flags = property::<u32>(ap, "Flags").unwrap_or_default();
+            let rsn = property::<u32>(ap, "RsnFlags").unwrap_or_default();
+            let wpa = property::<u32>(ap, "WpaFlags").unwrap_or_default();
 
             access_points.push(AccessPointData {
                 ssid,
                 strength,
                 max_bitrate: property(ap, "MaxBitrate").unwrap_or_default(),
                 frequency: property(ap, "Frequency").unwrap_or_default(),
-                public: property::<u32>(ap, "Flags").unwrap_or_default() == 0,
+                public: ap_security_from_flags(flags, rsn, wpa) == ApSecurity::Open,
                 working: active.as_ref() == Some(&path),
                 path,
                 device_path: device.path.clone(),
@@ -1105,6 +1138,8 @@ pub trait WirelessDevice {
 )]
 trait ConnectionSettings {
     fn update(&self, settings: HashMap<String, HashMap<String, OwnedVariant>>) -> Result<()>;
+
+    fn delete(&self) -> Result<()>;
 
     fn get_settings(&self) -> Result<HashMap<String, HashMap<String, OwnedVariant>>>;
 

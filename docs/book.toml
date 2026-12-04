@@ -1,9 +1,9 @@
 [book]
-authors = ["ashell contributors"]
+authors = ["qshell contributors"]
 language = "en"
 src = "src"
-title = "ashell Developer Guide"
-description = "Developer onboarding and architecture reference for the ashell Wayland status bar"
+title = "qshell Developer Guide"
+description = "Developer guide for the Qt status bar rewrite of ashell"
 
 [output.html]
 default-theme = "coal"

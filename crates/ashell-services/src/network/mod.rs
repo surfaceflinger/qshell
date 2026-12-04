@@ -182,6 +182,12 @@ pub enum NetworkCommand {
         connect_once: bool,
     },
     ToggleVpn(Vpn),
+    DisconnectAccessPoint {
+        access_point: AccessPointData,
+    },
+    ForgetAccessPoint {
+        access_point: AccessPointData,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -366,6 +372,22 @@ trait NetworkBackend: Sync {
 
     /// Disconnects `vpn` when it's active, connects it otherwise.
     fn toggle_vpn(&self, vpn: &Vpn) -> impl Future<Output = anyhow::Result<()>> + Send;
+
+    /// Drops the active connection of `access_point`, keeping its profile.
+    fn disconnect_access_point(
+        &self,
+        _access_point: &AccessPointData,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send {
+        async { anyhow::bail!("disconnecting is not supported by this backend") }
+    }
+
+    /// Deletes the saved profile of `access_point`.
+    fn forget_access_point(
+        &self,
+        _access_point: &AccessPointData,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send {
+        async { anyhow::bail!("forgetting is not supported by this backend") }
+    }
 }
 
 enum Event {
@@ -591,6 +613,17 @@ impl Network {
         self.password_requests.reply(id, reply);
     }
 
+    /// Answers a request by its [`PasswordRequestId::value`], for a UI that
+    /// went through another process boundary. `None` cancels.
+    pub fn reply_password_text(&self, id: u64, password: Option<String>) {
+        let reply = match password {
+            Some(password) => PasswordReply::Password(Redacted(password)),
+            None => PasswordReply::Cancel,
+        };
+        self.password_requests
+            .reply(PasswordRequestId::from_raw(id), reply);
+    }
+
     async fn network_manager(&self) -> anyhow::Result<NetworkDbus<'static>> {
         NetworkDbus::new(
             &self.conn,
@@ -787,6 +820,12 @@ async fn run(backend: &impl NetworkBackend, command: NetworkCommand) -> anyhow::
                 .await
         }
         NetworkCommand::ToggleVpn(vpn) => backend.toggle_vpn(&vpn).await,
+        NetworkCommand::DisconnectAccessPoint { access_point } => {
+            backend.disconnect_access_point(&access_point).await
+        }
+        NetworkCommand::ForgetAccessPoint { access_point } => {
+            backend.forget_access_point(&access_point).await
+        }
     }
 }
 

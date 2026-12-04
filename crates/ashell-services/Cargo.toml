@@ -10,7 +10,7 @@ repository.workspace = true
 publish = false
 
 [features]
-airplane = ["rfkill", "dep:anyhow", "dep:log"]
+airplane = ["rfkill", "dep:anyhow", "dep:log", "dep:zbus"]
 audio = [
     "dep:anyhow",
     "dep:libc",
@@ -94,6 +94,18 @@ rfkill = [
 serde = ["dep:serde"]
 # Test helpers, for dev-dependencies only: PasswordRequestId::for_tests
 testing = []
+tray = [
+    "xdg_icons",
+    "serde",
+    "dep:anyhow",
+    "dep:log",
+    "dep:tokio",
+    "dep:zbus",
+    "tokio/macros",
+    "tokio/rt",
+    "tokio/sync",
+    "tokio/time",
+]
 throttle = ["dep:pin-project-lite", "dep:tokio", "tokio/time"]
 upower = ["throttle", "dep:anyhow", "dep:log", "dep:tokio", "dep:zbus"]
 weather = [

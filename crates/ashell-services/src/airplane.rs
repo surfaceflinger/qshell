@@ -13,8 +13,13 @@ use crate::{
 };
 use anyhow::Context;
 use futures::{Stream, StreamExt};
-use log::{debug, info};
-use std::pin::pin;
+use log::{debug, info, warn};
+use std::{
+    env, fs,
+    path::PathBuf,
+    pin::pin,
+    sync::{Arc, Mutex},
+};
 
 const RADIOS: [Kind; 2] = [Kind::Wlan, Kind::Bluetooth];
 
@@ -121,12 +126,16 @@ pub enum AirplaneCommand {
 
 #[derive(Debug, Clone)]
 pub struct Airplane {
-    _private: (),
+    /// Per radio (Wi-Fi, Bluetooth), whether it was unblocked before airplane
+    /// mode blocked it. `None` while airplane mode is off.
+    previous: Arc<Mutex<Option<(bool, bool)>>>,
 }
 
 impl Airplane {
     pub async fn connect() -> anyhow::Result<Self> {
-        Ok(Self { _private: () })
+        Ok(Self {
+            previous: Arc::new(Mutex::new(None)),
+        })
     }
 
     /// Yields the current state first, then a snapshot whenever it changes.
@@ -162,9 +171,116 @@ impl Airplane {
             .context("No Wi-Fi or Bluetooth radio to block")?;
         debug!("Setting airplane mode to {enable}");
 
-        control
-            .set_soft_blocks(&RADIOS, enable)
-            .context("write /dev/rfkill")
+        if enable {
+            // BlueZ leaves the rfkill switch unblocked when the adapter is
+            // powered off, so the switch alone can't tell whether Bluetooth
+            // was on. Query before taking the lock: no await while it is held.
+            let bluetooth = bluetooth_powered().await;
+            let mut previous = self.previous.lock().unwrap();
+            if previous.is_none() {
+                let unblocked = |kind| {
+                    control
+                        .switches()
+                        .values()
+                        .any(|switch| switch.kind == kind && !switch.blocked())
+                };
+                let bluetooth = bluetooth.unwrap_or_else(|| unblocked(Kind::Bluetooth));
+                let state = (unblocked(Kind::Wlan), bluetooth);
+                *previous = Some(state);
+                save_previous(state);
+            }
+            control
+                .set_soft_blocks(&RADIOS, true)
+                .context("write /dev/rfkill")
+        } else {
+            // No record in memory can happen after a restart: the state file
+            // keeps what was on before airplane mode blocked it.
+            let previous = self
+                .previous
+                .lock()
+                .unwrap()
+                .take()
+                .or_else(load_previous)
+                .unwrap_or((true, true));
+            clear_previous();
+            for (kind, was_unblocked) in [(Kind::Wlan, previous.0), (Kind::Bluetooth, previous.1)] {
+                control.set_soft_blocks(&[kind], !was_unblocked)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+/// BlueZ's powered state for the first adapter, `None` when BlueZ isn't running.
+async fn bluetooth_powered() -> Option<bool> {
+    use std::collections::HashMap;
+    use zbus::OwnedVariant;
+
+    let conn = zbus::Connection::system().await.ok()?;
+    let reply = conn
+        .call_method(
+            Some("org.bluez"),
+            "/",
+            Some("org.freedesktop.DBus.ObjectManager"),
+            "GetManagedObjects",
+            &(),
+        )
+        .await
+        .ok()?;
+    let objects: HashMap<zbus::OwnedObjectPath, HashMap<String, HashMap<String, OwnedVariant>>> =
+        reply.body().deserialize().ok()?;
+
+    objects.values().find_map(|interfaces| {
+        interfaces
+            .get("org.bluez.Adapter1")?
+            .get("Powered")?
+            .downcast_ref::<bool>()
+            .ok()
+    })
+}
+
+/// `$XDG_STATE_HOME/ashell/airplane-mode`, else `~/.local/state/...`.
+fn state_path() -> Option<PathBuf> {
+    let base = env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))?;
+    Some(base.join("ashell/airplane-mode"))
+}
+
+fn load_previous() -> Option<(bool, bool)> {
+    let text = fs::read_to_string(state_path()?).ok()?;
+    let mut parts = text.split_whitespace();
+    let wlan = parts.next()?.parse().ok()?;
+    let bluetooth = parts.next()?.parse().ok()?;
+    Some((wlan, bluetooth))
+}
+
+fn save_previous(state: (bool, bool)) {
+    let Some(path) = state_path() else {
+        return;
+    };
+    if let Some(dir) = path.parent()
+        && let Err(err) = fs::create_dir_all(dir)
+    {
+        warn!("airplane mode: create {}: {err}", dir.display());
+        return;
+    }
+    if let Err(err) = fs::write(
+        &path,
+        format!("{} {}\n", u8::from(state.0), u8::from(state.1)),
+    ) {
+        warn!("airplane mode: write {}: {err}", path.display());
+    }
+}
+
+fn clear_previous() {
+    let Some(path) = state_path() else {
+        return;
+    };
+    if let Err(err) = fs::remove_file(&path)
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        warn!("airplane mode: remove {}: {err}", path.display());
     }
 }
 

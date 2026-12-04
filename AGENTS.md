@@ -1,112 +1,137 @@
-# ashell project context
+# qshell project context
+
+qshell is a Qt Widgets 6.12 status bar for Wayland compositors with a Rust
+backend. The UI and services run in one process behind a small C ABI with JSON
+events. The old iced UI has been removed; upstream
+[ashell](https://github.com/MalpenZibo/ashell) is the behavior and parity
+reference.
 
 ## Quick reference
 
 ```bash
-make check    # fmt + cargo check + clippy -D warnings + tests across the workspace (run before pushing)
-make build    # cargo build --release
-make fmt      # cargo fmt
-make start    # run ./target/release/ashell
-make install  # install binary to /usr/bin (requires sudo)
+nix develop                  # Qt, LayerShellQt, Rust, clang tools
+nix build                    # package at result/bin/ashell
+cargo build -p ashell-qt     # development binary at target/debug/ashell-qt
+make check                   # fmt, check, clippy, tests, clang-tidy
+make lint-cpp                # regenerate compile_commands and run clang-tidy
+make build                   # release build
+make start                   # run target/release/ashell-qt
 ```
 
-## Project overview
+The binary is `ashell-qt` in Cargo. The Nix package installs it as `ashell`.
 
-ashell is a status bar for Wayland compositors, written in Rust with the iced GUI framework.
-It has dedicated backends for Hyprland and Niri and a generic Wayland fallback for other compositors.
-It follows the Elm architecture (model → update → view) with a modular design separating UI modules from backend services.
-
-- **Edition:** 2024, **MSRV:** 1.89
-- **License:** GPL-3.0-or-later
-- **iced fork:** custom fork with multi-window, wayland, wgpu support
-
-## Code quality
-
-- **Clippy is strict:** CI runs `cargo clippy --workspace --all-features -- -D warnings`. Zero warnings allowed.
-- **Formatting:** `cargo fmt --all -- --check` enforced in CI.
-- **Tests:** unit tests live in the root crate (`src/`) and in `crates/ashell-services`. Run them with `cargo test --workspace` (use `-p ashell-services` for just the library crate).
-
-## Project structure
+## Layout
 
 ```
-src/
-├── main.rs              # entry point, font embedding, CLI dispatch
-├── app.rs               # App state, Elm update/view cycle
-├── app/                 # top-level Message enum + OSD display info
-├── config.rs            # configuration types (TOML deserialization)
-├── i18n.rs              # ashell's translation catalogs (CATALOGS)
-├── ipc.rs               # Unix socket IPC (client + server + subscription)
-├── osd.rs               # on-screen display overlay (volume, brightness, ...)
-├── outputs.rs           # multi-monitor output management
-├── theme.rs             # theming (transparent/solid bar surface, radius, margin)
-├── xdg.rs               # XDG runtime directory lookup
-├── components/          # shared UI components, icons, menus and custom iced widgets
-├── modules/             # UI modules (clock, workspaces, settings, tray, etc.)
-│   └── settings/        # settings sub-panels (audio, network, bluetooth, power, brightness)
-├── services/            # iced glue (ReadOnlyService/Service) + services not yet migrated to ashell-services
-│   ├── compositor/      # Hyprland/Niri/generic Wayland abstraction
-│   ├── notifications/   # notification daemon
-│   ├── mpris/           # media player control
-│   ├── tray/            # system tray
-│   └── ...              # airplane, audio, bluetooth, brightness, network, privacy, idle_inhibitor, logind, throttle, upower, xdg_icons
-└── utils/
-crates/
-├── ashell-i18n/         # localization: locale/unit system, catalog loading, t!() macro
-└── ashell-services/     # UI-agnostic services (no iced dependency), e.g. airplane, audio, bluetooth, brightness, idle_inhibitor, logind, network, privacy, upower
-experimental/            # ashell-experimental (Guido + styletto) and its Zola site; a Cargo workspace of its own
+qt/cpp/
+├── main.cpp                 C ABI entry and event dispatch
+├── config.*                 startup config
+├── theme.*                  palette helpers
+├── ffi.h                    Rust C ABI declarations
+├── app/                     Shell, Bar, OSD
+├── components/              shared widgets, icons, tooltips, dialog
+└── modules/
+    ├── workspaces.*
+    ├── tempo.*
+    ├── privacy.*
+    └── settings/            Settings popup plus audio, network, bluetooth,
+                             power and brightness panels
+qt/src/                      Rust core and service glue
+crates/ashell-services/      UI-agnostic backend services
+crates/ashell-i18n/          localization crate
+docs/                        mdbook developer guide
 ```
 
-The repo is a Cargo workspace: the root package is the `ashell` binary, the crates in `crates/` are library members.
-`experimental/` is outside it, with its own `Cargo.toml` and `Cargo.lock`: ashell's `make check` and CI do not build it; run its checks from `experimental/` (see `experimental/README.md`).
-Each app brings its own catalogs: it passes them to `Localizer::resolve` and has an `i18n.toml` whose `assets_dir` points to them, since `t!()` validates keys at compile time against `{assets_dir}/en-US/{domain}.ftl` of the calling crate. The domain defaults to the crate name with `-` replaced by `_`; at runtime only the catalogs passed to `resolve` count.
+The root Cargo workspace contains `crates/*` and `qt`. `qt/Cargo.toml` is a
+workspace member, not a separate workspace.
 
-## Key system dependencies
+## Architecture
 
-libxkbcommon, libwayland, libpipewire-0.3, libpulse, dbus, udev, pkg-config, clang/llvm
+- `Shell` owns one `Bar` and one `Osd` per screen and routes JSON events.
+- `Bar` composes `Workspaces`, `Tempo`, `Privacy`, indicators and `Settings`.
+- `Settings` is a `Qt::Popup`; its panels are separate QWidget classes.
+- `ashell-services` owns D-Bus, PulseAudio, NetworkManager, BlueZ, UPower,
+  brightness and privacy. `qt/src` adapts those services to the C ABI.
+- C++ calls Rust through `qt/cpp/ffi.h`; Rust calls C++ through
+  `ashell_qt_core_start(callback)`.
 
-## build.rs
+## UI rules
 
-The build script does two things:
-1. Captures `GIT_HASH` from `git rev-parse --short HEAD`
-2. **Font subsetting:** parses `src/components/icons.rs` for `\u{XXXX}` patterns and creates a subset of Nerd Fonts containing only used glyphs (via the `allsorts` crate)
+- Use the Qt platform palette and fonts. Do not hardcode colors or font sizes
+  unless ashell behavior requires it.
+- Icons come from Oxygen first, with Adwaita as the Qt fallback. Add an icon
+  name to a list rather than loading a file directly.
+- Do not use Qt tooltips: they do not map from a layer-shell bar. Use the custom
+  `Tooltip` layer surface and its row API.
+- The bar is `LayerTop` with keyboard interactivity `None`; the settings popup
+  switches it to `OnDemand` while open.
+- Keep settings panels self-contained. Service data setters belong on the panel,
+  not in `Settings`.
+- The settings popup sizes itself from panel content; call the panel `onResized`
+  callback when visibility changes.
 
-## Commit conventions
+## Backend rules
 
-Format: `<type>(<optional-scope>): <subject>`
+- Put reusable service logic in `crates/ashell-services`, not `qt/src`.
+- Keep blocking D-Bus/process work off the Qt event loop.
+- New events need a Rust JSON message, a `Shell::handleEvent` branch and a
+  `Bar`/module setter.
+- Config is read once at startup. Hot reload is not implemented.
+- The app reads `$XDG_CONFIG_HOME/ashell/config.toml`; only the keys in
+  `docs/src/configuration.md` are applied.
 
-Types: `feat`, `fix`, `docs`, `chore`, `style`, `refactor`, `perf`, `ci`
-Scope examples: `fix(brightness)`, `feat(system_info)`, `fix(network)`
+## Verification
 
-## Branch naming
+- Never take screenshots. Do not run `grim`, `wayshot`, `import`, or any other
+  screen capture tool.
+- After a UI change, give the user a numbered, step-by-step smoke-test guide
+  that covers every changed case, including edge cases and negative cases.
+- Wait for the user's result before making further UI changes.
+- Do not run `make check` while iterating on UI or design. Run targeted builds
+  only when needed, then run the full check once the user confirms the design
+  and implementation is being finalized.
 
-`feat/`, `fix/`, `chore/`, `docs/`, `refactor/`, `style/` prefixes. PRs target `main`.
+## Tooling
+
+- Rust: `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`.
+- C++: KDE style in `.clang-format`; clang-tidy checks in `.clang-tidy`.
+- `qt-kde-lint` runs a second clang-tidy pass with Qt/KDE-specific rules:
+  `scripts/qt-kde-lint.sh .`.
+- `zizmor` audits GitHub Actions and Dependabot configuration; workflows pin
+  actions to commit hashes and checkout disables credential persistence.
+- Qt agent skills live in `.agents/skills/`: `qt-cpp-review`, `qt-cpp-docs`,
+  `qt-ui-design`. `make lint-qt` runs the review skill's deterministic linter.
+- `make check` is the gate. It runs clang-format dry-run, cargo fmt/check,
+  clippy, tests, standard clang-tidy, qt-kde-lint, zizmor and the Qt review
+  linter.
+- `clang-tidy` needs `compile_commands.json`; `make lint-cpp` creates it with
+  `bear`. Do not commit it.
+- qt-kde-lint requires clang-tidy 23; the dev shell and flake input provide it.
+
+## Packaging
+
+- The flake package is `ashell`, version `0.12.1`, binary `bin/ashell`,
+  `meta.mainProgram = "ashell"`, so the upstream Home Manager module accepts it:
+  `programs.ashell.package = inputs.qshell.packages.${pkgs.system}.default;`.
+- The wrapper supplies Oxygen/Adwaita data dirs, Qt SVG and LayerShellQt plugin
+  paths, Wayland platform selection and `ddcutil` in `PATH`.
+- Do not rename the installed binary without updating `meta.mainProgram` and the
+  Home Manager contract.
 
 ## Documentation
 
-- **User docs:** `website/` (Docusaurus) → https://malpenzibo.github.io/ashell/
-- **Versioned docs:** `website/versioned_docs/` are frozen snapshots of past releases. **Never modify them** — only update `website/docs/` (the "next" version).
-- Don't add links to GitHub issues or PRs in the docs.
-- **Developer guide:** `docs/` (mdbook) → https://malpenzibo.github.io/ashell/dev-guide/
-- The developer guide is AI-generated but primarily written for human readers.
-- **Most useful docs for AI agents:** architecture overview, build.rs font subsetting, anatomy-of-a-module. These capture patterns that aren't obvious from the code alone.
-- **Less useful for AI agents:** most other doc files. Prefer targeted codebase exploration (grep, read) over reading docs verbatim. Config-reference is more useful during review than during implementation.
+- `README.md`: user-facing build, Home Manager and status.
+- `docs/`: mdbook developer guide.
+- `qt/TODO.md`: maintained parity list. Update it when a missing feature lands.
+- Upstream ashell remains the reference for config keys and behavior.
 
-## AI contribution guidelines
+## Git
 
-- AI contributions are accepted. Frontier-class models are strongly recommended but not mandatory.
-- **You own your code:** regardless of tools used, be able to explain every change. Run `make check` before pushing.
-- **Before opening a PR** (`gh pr create` or any other way): read `.agents/skills/prepare-pr/SKILL.md` and follow its steps. Agents that support skills load it as the `prepare-pr` skill.
-- **Discuss before implementing:** open an issue or comment before working on features or large changes.
-- **Small incremental PRs:** code review is manual and done in maintainers' free time — big diffs take much longer to review.
-- **After review feedback:** focus AI narrowly on commented elements only — don't let it modify already-reviewed code.
-- **Keep docs in sync:** when a PR changes behavior that impacts documentation (README, mdbook, AGENTS.md, website), update the relevant docs in the same PR.
-- Full policy: `docs/src/contributing/ai-assisted-contributions.md`
+Commit format: `<type>(<optional-scope>): <subject>`.
+Types: `feat`, `fix`, `docs`, `chore`, `style`, `refactor`, `perf`, `ci`.
 
-## Architecture patterns
+Branch prefixes: `feat/`, `fix/`, `chore/`, `docs/`, `refactor/`, `style/`.
+Never push unless explicitly asked.
 
-- **Elm architecture:** `App` struct holds all state. `Message` enum drives updates. `update()` returns `Task<Message>` for async work.
-- **Services** are backend abstractions (D-Bus, IPC). Two traits: `ReadOnlyService` and `Service` (mutable). Services moved to `ashell-services` expose a plain API with no trait (a cloneable handle with `execute(command)` and an updates `Stream` that starts with the current state); a module in `src/services/` wraps each one into the iced traits. Two exceptions start from their module's config: weather, whose query comes from the Tempo config, so `modules/tempo` subscribes to its stream directly; and notifications, whose daemon starts with the history limit and the blocklist, so `src/services/notifications.rs` is a plain subscription taking that config, with no trait.
-- **Modules** are UI components (workspaces, clock, settings). Each implements `view()` returning iced `Element`.
-- **Compositor abstraction:** the `CompositorChoice` enum routes to per-backend modules (Hyprland, Niri, generic Wayland), each exposing `is_available`/`run_listener`/`execute_command`, auto-detected at runtime.
-- **Config hot-reload:** inotify file watcher triggers `ConfigChanged` message on config file changes.
-- **Translations:** Fluent catalogs in `i18n/<lang-tag>/ashell.ftl`, registered in `CATALOGS` in `src/i18n.rs`. When adding or changing a translation, follow "Adding a Translation" in `docs/src/contributing/common-tasks.md`: check desktop terms against the GNOME and KDE translations for that language and weather terms against libgweather and a major weather site, rather than translating strings in isolation.
+Add `Assisted-by: OpenCode:<model>` at the bottom of commit messages, and wrap
+bodies at 72 columns.

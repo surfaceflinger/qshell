@@ -48,6 +48,8 @@ mod snapshot;
 pub mod stream;
 #[cfg(feature = "throttle")]
 pub mod throttle;
+#[cfg(feature = "tray")]
+pub mod tray;
 #[cfg(any(feature = "brightness", feature = "keyboard_locks", feature = "rfkill"))]
 mod udev_monitor;
 #[cfg(feature = "upower")]

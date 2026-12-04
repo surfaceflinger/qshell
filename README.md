@@ -1,115 +1,67 @@
-<h1 align="center">
-  <a href="https://malpenzibo.github.io/ashell/">
-    <img src="https://raw.githubusercontent.com/MalpenZibo/ashell/main/website/static/img/logo_header_dark.svg" alt="ashell" height="140"/>
-  </a>
-</h1>
-<p align="center">A ready to go status bar for Wayland compositors.</p>
-<p align="center">
-    <a href="https://matrix.to/#/#ashell:matrix.org"><img alt="Matrix" src="https://img.shields.io/badge/matrix-%23ashell-blue?logo=matrix"></a>
-    <a href="https://github.com/MalpenZibo/ashell/blob/main/LICENSE"><img alt="GitHub License" src="https://img.shields.io/github/license/MalpenZibo/ashell"></a>
-    <a href="https://github.com/MalpenZibo/ashell/releases"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/MalpenZibo/ashell?logo=github"></a>
-</p>
+# qshell
 
-<p align="center">
-    <a href="https://malpenzibo.github.io/ashell/docs/intro">Getting Started</a> | <a href="https://malpenzibo.github.io/ashell/docs/compositor-support">Compositor&nbsp;Support</a> | <a href="https://malpenzibo.github.io/ashell/docs/configuration">Configuration</a> | <a href="https://malpenzibo.github.io/ashell/dev-guide/">Developer&nbsp;Guide</a>
-</p>
+A Qt Widgets 6.12 status bar for Wayland compositors, with a Rust backend. This
+is a rewrite of [ashell](https://github.com/MalpenZibo/ashell): the old iced UI
+has been removed and upstream is kept as the behavior and parity reference.
 
-## ✨ Features
+- Layer-shell bar per output.
+- Workspaces, clock, privacy, audio, microphone, Bluetooth, network, VPN,
+  battery, peripherals and brightness.
+- Wi-Fi and Bluetooth lists, password agent, VPN and power menus.
+- Battery and peripheral details, charge limit when exposed by UPower.
+- Volume, microphone and brightness OSD.
+- Custom layer-shell tooltips.
+- Qt platform palette and fonts; Oxygen icons with Adwaita fallback.
 
-- Automatic Wayland compositor detection ([compositor support](https://malpenzibo.github.io/ashell/docs/compositor-support))
-- Multi-monitor support (all monitors, active monitor, or specific targets)
-- Hot-reload configuration (changes apply automatically via file watch)
-- Bar positioning (top or bottom) with configurable layer (Bottom, Top, Overlay)
-- Theming: transparent (islands) or solid bar surface with custom radius, margin, colors, opacity, scale, and fonts
-- OS Updates indicator with configurable check interval
-- Active Window (title, class, or initial title/class)
-- Workspaces with naming, color coding, and per-monitor visibility
-- System Information (CPU, RAM, Disk, IP address, Network speed, Temperature) with warn/alert thresholds
-- Keyboard Layout with custom labels (Hyprland/Niri/MangoWC/Wayfire)
-- Keyboard Submap (Hyprland/MangoWC)
-- Keyboard Locks (Caps Lock, Num Lock, Scroll Lock)
-- System Tray with context menus
-- Clock with calendar, weather, timezone cycling, and format cycling (Tempo)
-- Privacy indicators (microphone, camera, and screenshare usage)
-- Media Player with album art and track info
-- Notification manager with toast popups, grouping, and urgency support
-- Settings panel
-  - Power menu (shutdown, suspend, hibernate, reboot, logout, lock)
-  - Battery and peripheral battery information
-  - Audio sources and sinks (with microphone)
-  - Screen brightness
-  - Network (WiFi scanning, password entry; supports NetworkManager and IWD backends)
-  - VPN
-  - Bluetooth
-  - Power profiles
-  - Idle inhibitor
-  - Airplane mode
-  - Custom quick-action buttons with status commands
-- IPC socket for scripting and keybindings (`ashell msg <command>`)
-- OSD overlay for volume, brightness, and airplane mode changes
-- Custom Modules
-  - Button (execute command on click)
-  - Text (display-only, update UI with command output via `listen_cmd`)
-  - Regex-based icon mapping and alert states
+Missing work is tracked in [`qt/TODO.md`](qt/TODO.md).
 
-## 🛠️ Install
+## Build
 
-[![Packaging status](https://repology.org/badge/vertical-allrepos/ashell.svg)](https://repology.org/project/ashell/versions)
+```sh
+nix build
+./result/bin/ashell
+```
 
-Refer to the [Installation](https://malpenzibo.github.io/ashell/docs/installation)
-page for more details.
+Or enter the development shell:
 
-ashell works on both `x86-64` and `aarch64` (ARM64) systems.
+```sh
+nix develop
+cargo build -p ashell-qt
+./target/debug/ashell-qt
+```
 
-## ⚙️ Configuration
+## Home Manager
 
-ashell comes with a default configuration that should work out of the box.
+The package is named `ashell`, installs `bin/ashell`, sets `meta.mainProgram`
+and reports version `0.12.1`, so the upstream Home Manager module accepts it
+without changes:
 
-If you want to customize it you can refer to
-the [Configuration](https://malpenzibo.github.io/ashell/docs/configuration)
-page for more details.
+```nix
+programs.ashell = {
+  enable = true;
+  package = inputs.qshell.packages.${pkgs.system}.default;
+};
+```
 
-## 💬 Community
+The module still writes `$XDG_CONFIG_HOME/ashell/config.toml`, which qshell
+reads.
 
-Join the conversation on [Matrix](https://matrix.to/#/#ashell:matrix.org) or open an
-[issue](https://github.com/MalpenZibo/ashell/issues) on GitHub.
+## Repository layout
 
-## 📖 Developer Guide
+```
+qt/cpp/       Qt Widgets UI
+qt/src/       Rust core and C ABI
+crates/       UI-agnostic services and i18n
+docs/         mdbook developer guide
+```
 
-If you want to contribute or understand the codebase, check out the
-[Developer Guide](https://malpenzibo.github.io/ashell/dev-guide/).
+The root Cargo workspace contains the crates and `qt`.
 
-## 🤖 AI-Assisted Contributions
+## Configuration
 
-AI-assisted contributions are accepted — the same quality standards apply regardless of how
-the code was written. **You are responsible for the code you submit**: review AI output carefully,
-ensure `make check` passes, and be prepared to explain your changes.
+qshell reads `$XDG_CONFIG_HOME/ashell/config.toml`. Supported keys and known
+gaps are documented in [`docs/src/configuration.md`](docs/src/configuration.md).
 
-Before working on a feature or large change, **discuss it with maintainers first**.
-Small, incremental PRs are preferred — code review is manual and remains the bottleneck.
+## License
 
-For the full AI contribution guide, see the
-[Developer Guide](https://malpenzibo.github.io/ashell/dev-guide/contributing/ai-assisted-contributions.html).
-
-## 📷 Screenshots
-
-I will try my best to keep these screenshots as updated as possible but some details
-could be different
-
-#### transparent surface (default)
-
-<img src="https://raw.githubusercontent.com/MalpenZibo/ashell/main/website/static/img/gallery/ashell.png"></img>
-
-#### solid surface
-
-<img src="https://raw.githubusercontent.com/MalpenZibo/ashell/main/website/static/img/gallery/ashell-solid.png"></img>
-
-#### opacity settings
-
-<img src="https://raw.githubusercontent.com/MalpenZibo/ashell/main/website/static/img/gallery/opacity.png"></img>
-
-| ![](https://raw.githubusercontent.com/MalpenZibo/ashell/main/website/static/img/gallery/updates-panel.png)   | ![](https://raw.githubusercontent.com/MalpenZibo/ashell/main/website/static/img/gallery/system-menu.png)  |
-| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| ![](https://raw.githubusercontent.com/MalpenZibo/ashell/main/website/static/img/gallery/tray-menu.png)       | ![](https://raw.githubusercontent.com/MalpenZibo/ashell/main/website/static/img/gallery/power-menu.png)   |
-| ![](https://raw.githubusercontent.com/MalpenZibo/ashell/main/website/static/img/gallery/sinks-selection.png) | ![](https://raw.githubusercontent.com/MalpenZibo/ashell/main/website/static/img/gallery/network-menu.png) |
-| ![](https://raw.githubusercontent.com/MalpenZibo/ashell/main/website/static/img/gallery/bluetooth-menu.png)  | ![](https://raw.githubusercontent.com/MalpenZibo/ashell/main/website/static/img/gallery/vpn-menu.png)     |
+GPL-3.0-or-later, same as upstream ashell.

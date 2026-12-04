@@ -9,6 +9,17 @@ use zbus::OwnedObjectPath;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PasswordRequestId(u64);
 
+impl PasswordRequestId {
+    pub(crate) const fn from_raw(id: u64) -> Self {
+        Self(id)
+    }
+
+    /// The id as the request stream carries it, for a UI that replies later.
+    pub fn value(self) -> u64 {
+        self.0
+    }
+}
+
 #[cfg(feature = "testing")]
 impl PasswordRequestId {
     /// An id for a [`PasswordRequest`] a test builds, behind the `testing`

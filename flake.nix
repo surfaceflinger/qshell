@@ -1,122 +1,165 @@
 {
-  description = "A ready to go status bar for Wayland compositors";
+  description = "Qt status bar for Wayland compositors";
 
   inputs = {
-    crane.url = "github:ipetkov/crane";
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     rust-overlay = {
       url = "github:oxalica/rust-overlay";
-      inputs = {
-        nixpkgs.follows = "nixpkgs";
-      };
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    qt-kde-lint = {
+      url = "github:arran4/qt-kde-lint";
+      flake = false;
     };
   };
 
   outputs =
     {
-      crane,
       nixpkgs,
       rust-overlay,
+      qt-kde-lint,
       ...
     }:
     let
-      forAllSystems = with nixpkgs; (lib.genAttrs lib.systems.flakeExposed);
-      perSystem = forAllSystems (system: rec {
-        overlays = [ (import rust-overlay) ];
-        pkgs = import nixpkgs {
-          inherit system overlays;
-        };
-        craneLib = crane.mkLib pkgs;
-        rustToolchain = pkgs.rust-bin.stable.latest;
-        buildInputs = with pkgs; [
-          rustToolchain.default
-          rustPlatform.bindgenHook
-          pkg-config
-          libxkbcommon
-          libGL
-          pipewire
-          libpulseaudio
-          wayland
-          vulkan-loader
-          udev
-        ];
-        runtimeDependencies = with pkgs; [
-          libpulseaudio
-          wayland
-          mesa
-          vulkan-loader
-          libGL
-          libglvnd
-        ];
-        ldLibraryPath = pkgs.lib.makeLibraryPath runtimeDependencies;
+      systems = nixpkgs.lib.systems.flakeExposed;
+      forAllSystems = nixpkgs.lib.genAttrs systems;
+      perSystem =
+        system:
+        let
+          pkgs = import nixpkgs {
+            inherit system;
+            overlays = [ (import rust-overlay) ];
+          };
+          lib = pkgs.lib;
+          qt = pkgs.qt6;
+          layerShell = pkgs.kdePackages.layer-shell-qt;
+          oxygen = pkgs.kdePackages.oxygen-icons;
+          adwaita = pkgs.adwaita-icon-theme;
+          runtimeDeps = [ pkgs.ddcutil ];
 
-        # Filter source to only include files needed by the Rust build
-        # Excludes website/, docs/, screenshots/, etc. to avoid unnecessary rebuilds
-        src =
-          let
-            assetsFilter = path: _type: builtins.match ".*assets/.*" path != null;
-            i18nFilter =
-              path: _type: builtins.match ".*(i18n\\.toml|i18n/.*)" path != null;
-            srcFilter =
-              path: type:
-              (assetsFilter path type)
-              || (i18nFilter path type)
-              || (craneLib.filterCargoSources path type);
-          in
-          pkgs.lib.cleanSourceWith {
-            src = ./.;
-            filter = srcFilter;
+          ashell = pkgs.rustPlatform.buildRustPackage {
+            pname = "ashell";
+            version = "0.12.1";
+
+            src = lib.cleanSourceWith {
+              src = ./.;
+              filter =
+                path: _type:
+                let
+                  name = baseNameOf path;
+                in
+                !(builtins.elem name [
+                  "target"
+                  "result"
+                  ".git"
+                ]);
+            };
+
+            cargoLock.lockFile = ./Cargo.lock;
+            cargoBuildFlags = [
+              "--package"
+              "ashell-qt"
+            ];
+            cargoTestFlags = [
+              "--package"
+              "ashell-qt"
+            ];
+
+            env = {
+              QT6_INCLUDE_DIR = "${qt.qtbase}/include";
+              QT6_LIB_DIR = "${qt.qtbase}/lib";
+              LAYERSHELLQT_INCLUDE_DIR = "${lib.getDev layerShell}/include";
+              LAYERSHELLQT_LIB_DIR = "${lib.getLib layerShell}/lib";
+            };
+
+            nativeBuildInputs = [
+              pkgs.pkg-config
+              pkgs.makeWrapper
+              pkgs.autoPatchelfHook
+              qt.wrapQtAppsHook
+              pkgs.rustPlatform.bindgenHook
+            ];
+
+            buildInputs = [
+              qt.qtbase
+              qt.qtsvg
+              layerShell
+              pkgs.libpulseaudio
+              pkgs.pipewire
+              pkgs.wayland
+              pkgs.udev
+              pkgs.libxkbcommon
+            ];
+
+            installPhase = ''
+              runHook preInstall
+              install -Dm755 "$(find target -type f -path '*/release/ashell-qt' | head -n1)" $out/bin/ashell
+              runHook postInstall
+            '';
+
+            qtWrapperArgs = [
+              "--prefix PATH : ${lib.makeBinPath runtimeDeps}"
+              "--prefix XDG_DATA_DIRS : ${oxygen}/share:${adwaita}/share"
+              "--prefix QT_PLUGIN_PATH : ${qt.qtbase}/lib/qt-6/plugins:${qt.qtsvg}/lib/qt-6/plugins:${layerShell}/lib/qt-6/plugins"
+              "--set QT_QPA_PLATFORM wayland"
+            ];
+
+            meta = {
+              description = "A ready to go status bar for Wayland compositors";
+              homepage = "https://github.com/MalpenZibo/ashell";
+              license = lib.licenses.gpl3Plus;
+              mainProgram = "ashell";
+              platforms = lib.platforms.linux;
+            };
           };
 
-        # Shared build arguments for both deps and final build
-        commonArgs = {
-          inherit src;
-          strictDeps = true;
-          nativeBuildInputs = with pkgs; [
-            makeWrapper
-            pkg-config
-            autoPatchelfHook # Add runtimeDependencies to rpath
-          ];
-          inherit buildInputs runtimeDependencies ldLibraryPath;
-        };
+          devShell = pkgs.mkShell {
+            buildInputs = [
+              pkgs.rust-bin.stable.latest.default
+              pkgs.rust-analyzer
+              pkgs.pkg-config
+              pkgs.bear
+              pkgs.llvmPackages_23.clang-tools
+              pkgs.python3
+              pkgs.zizmor
+              pkgs.ddcutil
+              qt.qtbase
+              qt.qtsvg
+              layerShell
+              pkgs.libpulseaudio
+              pkgs.pipewire
+              pkgs.wayland
+              pkgs.udev
+              pkgs.libxkbcommon
+              pkgs.rustPlatform.bindgenHook
+            ];
 
-        # Build only cargo dependencies — cached by Cargo.lock hash
-        cargoArtifacts = craneLib.buildDepsOnly commonArgs;
-
-        # Final build reuses cached dependency artifacts
-        defaultPackage = craneLib.buildPackage (
-          commonArgs
-          // {
-            inherit cargoArtifacts;
-            postInstall = ''
-              wrapProgram "$out/bin/ashell" --prefix LD_LIBRARY_PATH : "${ldLibraryPath}"
+            shellHook = ''
+              export QT6_INCLUDE_DIR="${qt.qtbase}/include"
+              export QT6_LIB_DIR="${qt.qtbase}/lib"
+              export LAYERSHELLQT_INCLUDE_DIR="${lib.getDev layerShell}/include"
+              export LAYERSHELLQT_LIB_DIR="${lib.getLib layerShell}/lib"
+              export QT_PLUGIN_PATH="${qt.qtbase}/lib/qt-6/plugins:${qt.qtsvg}/lib/qt-6/plugins:${layerShell}/lib/qt-6/plugins''${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
+              export XDG_DATA_DIRS="${oxygen}/share:${adwaita}/share''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
+              export QT_QPA_PLATFORM=wayland
+              export QT_KDE_LINT_DIR="${qt-kde-lint}"
             '';
-            meta.mainProgram = "ashell";
-          }
-        );
-
-        devShell = pkgs.mkShell {
-          inherit ldLibraryPath;
-          buildInputs = buildInputs ++ [
-            pkgs.rust-analyzer-unwrapped
-            pkgs.nixfmt
-          ];
-
-          RUST_SRC_PATH = "${rustToolchain.rust-src}/lib/rustlib/src/rust/library";
-          LD_LIBRARY_PATH = ldLibraryPath;
+          };
+        in
+        {
+          packages = {
+            default = ashell;
+            ashell = ashell;
+          };
+          devShells.default = devShell;
+          checks.default = ashell;
+          formatter = pkgs.nixfmt-rfc-style;
         };
-
-        formatter = pkgs.nixfmt;
-      });
     in
     {
-      packages = forAllSystems (system: {
-        default = perSystem.${system}.defaultPackage;
-        deps = perSystem.${system}.cargoArtifacts;
-      });
-      devShells = forAllSystems (system: {
-        default = perSystem.${system}.devShell;
-      });
-      formatter = forAllSystems (system: perSystem.${system}.formatter);
+      packages = forAllSystems (system: (perSystem system).packages);
+      devShells = forAllSystems (system: (perSystem system).devShells);
+      checks = forAllSystems (system: (perSystem system).checks);
+      formatter = forAllSystems (system: (perSystem system).formatter);
     };
 }
