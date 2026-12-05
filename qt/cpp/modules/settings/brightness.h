@@ -23,6 +23,6 @@ private:
     QToolButton *icon_ = nullptr;
     QSlider *slider_ = nullptr;
     QLabel *value_ = nullptr;
-    bool updating_ = false;
+    int maximum_ = 0;
     bool ddc_ = false;
 };

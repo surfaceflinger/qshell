@@ -13,6 +13,9 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <cmath>
+
 Osd::Osd(QScreen *screen)
     : screen_(screen)
 {
@@ -72,12 +75,14 @@ QScreen *Osd::targetScreen() const
 
 void Osd::showVolume(int volume, int maximum, bool muted)
 {
+    const int safeMax = (std::max)(1, maximum);
+    const int clamped = std::clamp(volume, 0, safeMax);
     QString name = QStringLiteral("audio-volume-high");
-    if (volume == 0) {
+    if (clamped == 0) {
         name = QStringLiteral("audio-volume-muted");
-    } else if (volume < 34) {
+    } else if (clamped < 34) {
         name = QStringLiteral("audio-volume-low");
-    } else if (volume < 67) {
+    } else if (clamped < 67) {
         name = QStringLiteral("audio-volume-medium");
     }
     if (muted) {
@@ -86,39 +91,46 @@ void Osd::showVolume(int volume, int maximum, bool muted)
     icon_->setPixmap(
         themedIcon(activeTextColor(this), 28, {name, name + QStringLiteral("-symbolic")})
             .pixmap(28, 28));
-    bar_->setRange(0, maximum);
-    bar_->setValue(volume);
+    bar_->setRange(0, safeMax);
+    bar_->setValue(clamped);
     bar_->setEnabled(!muted);
-    percent_->setText(muted ? tr("Muted") : QStringLiteral("%1%").arg(volume));
+    percent_->setText(muted ? tr("Muted") : QStringLiteral("%1%").arg(clamped));
     present();
 }
 
 void Osd::showBrightness(int value, int maximum)
 {
+    if (maximum <= 0) {
+        return;
+    }
+    const int clamped = std::clamp(value, 0, maximum);
+    const int percent = static_cast<int>(std::lround(clamped * 100.0 / maximum));
     const QString name = QStringLiteral("brightness-high");
     icon_->setPixmap(themedIcon(activeTextColor(this),
                                 28,
                                 {name, name + QStringLiteral("-symbolic"),
                                  QStringLiteral("video-display")})
                          .pixmap(28, 28));
-    bar_->setRange(0, maximum);
-    bar_->setValue(value);
+    bar_->setRange(0, 100);
+    bar_->setValue(percent);
     bar_->setEnabled(true);
-    percent_->setText(QStringLiteral("%1%").arg(value).toHtmlEscaped());
+    percent_->setText(QStringLiteral("%1%").arg(percent).toHtmlEscaped());
     present();
 }
 
 void Osd::showMicrophone(int volume, int maximum, bool muted)
 {
+    const int safeMax = (std::max)(1, maximum);
+    const int clamped = std::clamp(volume, 0, safeMax);
     const QString name = muted ? QStringLiteral("microphone-sensitivity-muted")
                                : QStringLiteral("audio-input-microphone");
     icon_->setPixmap(
         themedIcon(activeTextColor(this), 28, {name, name + QStringLiteral("-symbolic")})
             .pixmap(28, 28));
-    bar_->setRange(0, maximum);
-    bar_->setValue(volume);
+    bar_->setRange(0, safeMax);
+    bar_->setValue(clamped);
     bar_->setEnabled(!muted);
-    percent_->setText(muted ? tr("Muted") : QStringLiteral("%1%").arg(volume));
+    percent_->setText(muted ? tr("Muted") : QStringLiteral("%1%").arg(clamped));
     present();
 }
 

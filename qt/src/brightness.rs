@@ -157,7 +157,12 @@ pub async fn set(value: u32) {
     let service = BACKLIGHT.lock().unwrap().clone();
     if let Some(service) = service {
         let max = *BACKLIGHT_MAX.lock().unwrap();
-        let value = if max > 0 { value.min(max) } else { value };
+        let min = backlight_min(max);
+        let value = if max > 0 {
+            value.clamp(min, max)
+        } else {
+            value
+        };
         if let Err(err) = service.execute(BrightnessCommand(value)).await {
             log::warn!("brightness: {err:#}");
             return;
@@ -197,12 +202,16 @@ pub async fn adjust(up: bool) {
     }
 }
 
+fn backlight_min(max: u32) -> u32 {
+    (max / 100).max(1)
+}
+
 fn next_value(current: u32, max: u32, up: bool) -> u32 {
     let step = (max / 20).max(1);
     if up {
         (current + step).min(max)
     } else {
-        current.saturating_sub(step).max(1)
+        current.saturating_sub(step).max(backlight_min(max))
     }
 }
 
