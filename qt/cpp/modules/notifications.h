@@ -44,6 +44,5 @@ private:
     QHash<quint32, quint64> knownIds_;
     bool first_ = true;
     bool dnd_ = false;
-    bool updating_ = false;
     NotificationToasts *toasts_ = nullptr;
 };

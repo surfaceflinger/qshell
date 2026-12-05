@@ -21,6 +21,7 @@
 #include <QPainterPath>
 #include <QPixmap>
 #include <QProgressBar>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QSslError>
 #include <QToolButton>
@@ -59,8 +60,9 @@ QPixmap decodeArtwork(const QByteArray &data)
 
 QString formatTime(int seconds)
 {
-    const int minutes = seconds / 60;
-    const int remaining = seconds % 60;
+    const int clamped = (std::max)(0, seconds);
+    const int minutes = clamped / 60;
+    const int remaining = clamped % 60;
     return QStringLiteral("%1:%2").arg(minutes).arg(remaining, 2, 10, QLatin1Char('0'));
 }
 
@@ -77,12 +79,11 @@ QPixmap roundedArtwork(const QPixmap &source, int size, const QColor &highlight,
     painter.setClipPath(clip);
 
     if (!source.isNull()) {
-        painter.drawPixmap(
-            QRectF(0, 0, size, size),
-            source.scaled(size, size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation),
-            QRectF(source.scaled(size, size, Qt::KeepAspectRatioByExpanding,
-                                 Qt::SmoothTransformation)
-                       .rect()));
+        const QPixmap scaled =
+            source.scaled(size, size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        const QRectF crop((scaled.width() - size) / 2.0, (scaled.height() - size) / 2.0, size,
+                          size);
+        painter.drawPixmap(QRectF(0, 0, size, size), scaled, crop);
     } else {
         QLinearGradient gradient(0, 0, size, size);
         gradient.setColorAt(0, highlight);
@@ -110,6 +111,11 @@ MediaPlayer::MediaPlayer(QWidget *parent)
     button_->setAutoRaise(true);
     button_->setFocusPolicy(Qt::NoFocus);
     button_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    button_->setIcon(themedIcon(activeTextColor(this),
+                                16,
+                                {QStringLiteral("audio-x-generic-symbolic"),
+                                 QStringLiteral("audio-x-generic"),
+                                 QStringLiteral("media-playback-start")}));
     button_->setVisible(false);
     layout->addWidget(button_);
 
@@ -142,11 +148,6 @@ void MediaPlayer::setData(const QJsonObject &player)
         tooltip = tr("Media player");
     }
     button_->setToolTip(tooltip);
-    button_->setIcon(themedIcon(activeTextColor(this),
-                                16,
-                                {QStringLiteral("audio-x-generic-symbolic"),
-                                 QStringLiteral("audio-x-generic"),
-                                 QStringLiteral("media-playback-start")}));
     button_->setVisible(true);
     loadArtwork(player.value("art_url").toString());
 
@@ -199,20 +200,17 @@ void MediaPlayer::showPopup()
         titleFont.setBold(true);
         titleFont.setPointSizeF(titleFont.pointSizeF() * 1.2);
         title_->setFont(titleFont);
-        title_->setFixedHeight(title_->fontMetrics().lineSpacing());
         textColumn->addWidget(title_);
 
         artist_ = new QLabel(frame);
         artist_->setTextFormat(Qt::PlainText);
         artist_->setWordWrap(false);
-        artist_->setFixedHeight(artist_->fontMetrics().lineSpacing());
         textColumn->addWidget(artist_);
 
         album_ = new QLabel(frame);
         album_->setTextFormat(Qt::PlainText);
         album_->setWordWrap(false);
         album_->setForegroundRole(QPalette::PlaceholderText);
-        album_->setFixedHeight(album_->fontMetrics().lineSpacing());
         textColumn->addWidget(album_);
 
         header->addLayout(textColumn, 1);
@@ -302,7 +300,7 @@ void MediaPlayer::showPopup()
         });
         connect(volume_, &QSlider::valueChanged, this, [this](int value) {
             volumeValue_->setText(QStringLiteral("%1%").arg(value).toHtmlEscaped());
-            if (!updating_ && !service_.isEmpty()) {
+            if (!service_.isEmpty()) {
                 ashell_qt_media_set_volume(service_.toUtf8().constData(),
                                            static_cast<unsigned int>(value));
             }
@@ -316,7 +314,6 @@ void MediaPlayer::showPopup()
         onOpenPopup(popup_, button_);
     }
     updatePopup();
-    applyActivePalette(popup_);
 }
 
 void MediaPlayer::updatePopup()
@@ -332,13 +329,15 @@ void MediaPlayer::updatePopup()
     volume_->setEnabled(canControl);
 
     const bool playing = status_ == QLatin1String("playing");
-    const QColor highlight = palette().color(QPalette::Active, QPalette::Highlight);
-    playPause_->setIcon(themedIcon(activeTextColor(this),
-                                   32,
-                                   {playing ? QStringLiteral("media-playback-paused-symbolic")
-                                            : QStringLiteral("media-playback-playing-symbolic"),
-                                    playing ? QStringLiteral("media-playback-pause")
-                                            : QStringLiteral("media-playback-start")}));
+    if (lastPlaying_ != playing) {
+        lastPlaying_ = playing;
+        playPause_->setIcon(themedIcon(activeTextColor(this),
+                                       32,
+                                       {playing ? QStringLiteral("media-playback-paused-symbolic")
+                                                : QStringLiteral("media-playback-playing-symbolic"),
+                                        playing ? QStringLiteral("media-playback-pause")
+                                                : QStringLiteral("media-playback-start")}));
+    }
 
     constexpr int textWidth = 190;
     title_->setText(title_->fontMetrics().elidedText(data_.value("title").toString(),
@@ -351,31 +350,38 @@ void MediaPlayer::updatePopup()
                                                      Qt::ElideRight,
                                                      textWidth));
 
-    art_->setPixmap(roundedArtwork(artwork_,
-                                   96,
-                                   highlight,
-                                   palette().color(QPalette::Active, QPalette::Window),
-                                   activeTextColor(this)));
+    if (roundedArtwork_.isNull()) {
+        const QColor highlight = palette().color(QPalette::Active, QPalette::Highlight);
+        roundedArtwork_ = roundedArtwork(artwork_,
+                                         96,
+                                         highlight,
+                                         palette().color(QPalette::Active, QPalette::Window),
+                                         activeTextColor(this));
+        art_->setPixmap(roundedArtwork_);
+    }
 
     const int length = data_.value("length").toInt(0);
     const int position = data_.value("position").toInt(0);
     if (length > 0) {
+        const int clampedPos = std::clamp(position, 0, length);
         progress_->setRange(0, length);
-        progress_->setValue(std::clamp(position, 0, length));
-        const QString timeText =
-            QStringLiteral("%1 / %2").arg(formatTime(position)).arg(formatTime(length));
-        time_->setText(timeText.toHtmlEscaped());
+        progress_->setValue(clampedPos);
+        time_->setText(QStringLiteral("%1 / %2")
+                           .arg(formatTime(clampedPos))
+                           .arg(formatTime(length))
+                           .toHtmlEscaped());
     } else {
         progress_->setRange(0, 100);
         progress_->setValue(0);
         time_->setText(QStringLiteral("0:00 / 0:00"));
     }
 
-    updating_ = true;
     const int volume = data_.value("volume").toInt(0);
-    volume_->setValue(volume);
+    {
+        const QSignalBlocker blocker(volume_);
+        volume_->setValue(volume);
+    }
     volumeValue_->setText(QStringLiteral("%1%").arg(volume).toHtmlEscaped());
-    updating_ = false;
 }
 
 void MediaPlayer::loadArtwork(const QString &url)
@@ -383,8 +389,13 @@ void MediaPlayer::loadArtwork(const QString &url)
     if (url == artUrl_) {
         return;
     }
+    if (artworkReply_) {
+        artworkReply_->abort();
+        artworkReply_ = nullptr;
+    }
     artUrl_ = url;
     artwork_ = QPixmap();
+    roundedArtwork_ = QPixmap();
 
     if (url.isEmpty()) {
         if (popup_ && popup_->isVisible()) {
@@ -420,14 +431,20 @@ void MediaPlayer::loadArtwork(const QString &url)
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                              QNetworkRequest::NoLessSafeRedirectPolicy);
         QNetworkReply *reply = network_->get(request);
+        artworkReply_ = reply;
         connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 received, qint64) {
             if (received > MAX_ARTWORK_BYTES) {
                 reply->abort();
             }
         });
         connect(reply, &QNetworkReply::finished, this, [this, reply, url] {
-            if (url == artUrl_ && reply->error() == QNetworkReply::NoError) {
+            if (artworkReply_ == reply) {
+                artworkReply_ = nullptr;
+            }
+            if (url == artUrl_ && reply->error() == QNetworkReply::NoError
+                && reply->bytesAvailable() <= MAX_ARTWORK_BYTES) {
                 artwork_ = decodeArtwork(reply->readAll());
+                roundedArtwork_ = QPixmap();
             }
             reply->deleteLater();
             if (popup_ && popup_->isVisible() && url == artUrl_) {

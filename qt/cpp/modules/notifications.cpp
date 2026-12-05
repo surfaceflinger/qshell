@@ -20,6 +20,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QSize>
 #include <QTimer>
 #include <QToolButton>
@@ -66,12 +67,11 @@ QString notificationSummary(const QJsonObject &item)
 class NotificationCard : public QFrame
 {
 public:
-    NotificationCard(QWidget *parent, const QString &urgency)
+    explicit NotificationCard(QWidget *parent)
         : QFrame(parent)
     {
         setFrameShape(QFrame::NoFrame);
         setAttribute(Qt::WA_TranslucentBackground);
-        urgency_ = urgency;
     }
 
 protected:
@@ -98,9 +98,6 @@ protected:
         painter.setBrush(background);
         painter.drawRoundedRect(rect, 12, 12);
     }
-
-private:
-    QString urgency_;
 };
 
 } // namespace
@@ -152,7 +149,7 @@ public:
             removeCardWidget(cards_.first(), false);
         }
 
-        auto *card = new NotificationCard(this, item.value("urgency").toString());
+        auto *card = new NotificationCard(this);
         card->setProperty("notificationId", id);
         auto *shadow = new QGraphicsDropShadowEffect(card);
         shadow->setBlurRadius(24);
@@ -238,9 +235,17 @@ public:
         card->adjustSize();
         card->setMinimumHeight(card->sizeHint().height());
         cards_.append(card);
+        cardsById_.insert(id, card);
         layout_->addWidget(card);
         refresh();
         hideTimer_->start();
+    }
+
+    void clear()
+    {
+        hideTimer_->stop();
+        clearCards();
+        hide();
     }
 
 private:
@@ -345,7 +350,7 @@ void Notifications::setDnd(bool on)
 {
     dnd_ = on;
     if (dnd_) {
-        toasts_->hide();
+        toasts_->clear();
     }
     updateIndicator();
     updateDndButton();
@@ -356,9 +361,10 @@ void Notifications::updateDndButton()
     if (!dndButton_) {
         return;
     }
-    updating_ = true;
-    dndButton_->setChecked(dnd_);
-    updating_ = false;
+    {
+        const QSignalBlocker blocker(dndButton_);
+        dndButton_->setChecked(dnd_);
+    }
     dndButton_->setIcon(themedIcon(activeTextColor(this),
                                    16,
                                    dnd_ ? QStringList{QStringLiteral("notifications-disabled-symbolic"),
@@ -424,9 +430,6 @@ void Notifications::showPopup()
 
         connect(clear, &QPushButton::clicked, this, &Notifications::dismissAll);
         connect(dndButton_, &QToolButton::toggled, this, [this](bool on) {
-            if (updating_) {
-                return;
-            }
             dnd_ = on;
             updateIndicator();
             updateDndButton();
@@ -466,8 +469,7 @@ void Notifications::rebuildPopup()
     } else {
         for (const auto &value : items_) {
             const QJsonObject item = value.toObject();
-            auto *card =
-                new NotificationCard(listLayout_->parentWidget(), item.value("urgency").toString());
+            auto *card = new NotificationCard(listLayout_->parentWidget());
             card->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
             auto *cardLayout = new QVBoxLayout(card);
             cardLayout->setContentsMargins(10, 8, 10, 8);
@@ -539,13 +541,6 @@ void Notifications::rebuildPopup()
         }
     }
     listLayout_->addStretch(1);
-    listLayout_->invalidate();
-    listLayout_->activate();
-    if (QWidget *content = listLayout_->parentWidget()) {
-        content->setMinimumHeight(listLayout_->totalSizeHint().height());
-        content->updateGeometry();
-    }
-    popup_->updateGeometry();
 }
 
 void Notifications::updateIndicator()

@@ -4,18 +4,24 @@
 #include <QLocale>
 #include <QTimer>
 
+#include <algorithm>
+
 Tempo::Tempo(QWidget *parent)
     : QLabel(parent)
 {
     setAlignment(Qt::AlignCenter);
 
     timer_ = new QTimer(this);
+    timer_->setSingleShot(true);
     connect(timer_, &QTimer::timeout, this, &Tempo::updateClock);
-    timer_->start(1000);
     updateClock();
 }
 
 void Tempo::updateClock()
 {
-    setText(QLocale().toString(QDateTime::currentDateTimeUtc().toLocalTime(), "ddd yyyy/MM/dd HH:mm"));
+    const QDateTime now = QDateTime::currentDateTimeUtc().toLocalTime();
+    setText(QLocale().toString(now, QStringLiteral("ddd yyyy/MM/dd HH:mm")));
+    const int msToNextMinute =
+        ((60 - now.time().second()) * 1000) - now.time().msec() + 50;
+    timer_->start((std::max)(1000, msToNextMinute));
 }

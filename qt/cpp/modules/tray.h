@@ -28,7 +28,7 @@ private:
     void rebuildButtons();
     void openMenu(const QString &name, const QJsonArray &menu, QWidget *anchor);
     void renderMenu();
-    void addMenuEntries(QVBoxLayout *layout, const QJsonArray &entries);
+    void addMenuEntries(QVBoxLayout *layout, const QJsonArray &entries, int depth = 0);
     void resizePopup();
     void placePopup();
 

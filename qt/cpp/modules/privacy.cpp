@@ -73,8 +73,12 @@ void Privacy::setPrivacy(const QJsonObject &data)
 void Privacy::setIndicator(QToolButton *button, const QStringList &names, const QString &tooltip,
                            bool visible, const QColor &color)
 {
+    if (!visible) {
+        button->setVisible(false);
+        return;
+    }
     const QIcon icon = themedIcon(color.isValid() ? color : activeTextColor(this), 16, names);
     button->setIcon(icon);
     button->setToolTip(tooltip);
-    button->setVisible(visible && !icon.isNull());
+    button->setVisible(!icon.isNull());
 }

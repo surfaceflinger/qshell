@@ -1,5 +1,6 @@
 #include "modules/tray.h"
 
+#include "components/icons.h"
 #include "ffi.h"
 #include "theme.h"
 
@@ -7,7 +8,6 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QImage>
-#include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QTimer>
@@ -109,12 +109,20 @@ QIcon Tray::iconFromJson(const QJsonObject &icon) const
     }
 
     if (icon.value("kind").toString() == QLatin1String("pixmap")) {
+        constexpr int MAX_TRAY_ICON_DIMENSION = 4096;
         const int width = icon.value("width").toInt();
         const int height = icon.value("height").toInt();
-        const QByteArray rgba =
-            QByteArray::fromBase64(icon.value("data").toString().toLatin1());
+        if (width <= 0 || height <= 0 || width > MAX_TRAY_ICON_DIMENSION
+            || height > MAX_TRAY_ICON_DIMENSION) {
+            return {};
+        }
         const qsizetype expected = static_cast<qsizetype>(width) * height * 4;
-        if (width <= 0 || height <= 0 || rgba.size() != expected) {
+        const QString encoded = icon.value("data").toString();
+        if (encoded.size() > ((((expected + 2) / 3) * 4) + 4)) {
+            return {};
+        }
+        const QByteArray rgba = QByteArray::fromBase64(encoded.toLatin1());
+        if (rgba.size() != expected) {
             return {};
         }
         const QImage image(reinterpret_cast<const uchar *>(rgba.constData()),
@@ -131,21 +139,7 @@ QIcon Tray::iconFromJson(const QJsonObject &icon) const
         return source;
     }
 
-    const QPixmap mask = source.pixmap(18, 18);
-    if (mask.isNull()) {
-        return {};
-    }
-    QImage image = mask.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
-    QImage colored(image.size(), QImage::Format_ARGB32_Premultiplied);
-    colored.fill(Qt::transparent);
-
-    QPainter painter(&colored);
-    painter.drawImage(0, 0, image);
-    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    painter.fillRect(colored.rect(), activeTextColor(this));
-    painter.end();
-
-    return {QPixmap::fromImage(colored)};
+    return tintIcon(source, 18, activeTextColor(this));
 }
 
 void Tray::rebuildButtons()
@@ -228,6 +222,7 @@ void Tray::openMenu(const QString &name, const QJsonArray &menu, QWidget *anchor
         scroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
         content_ = new QWidget(scroll_);
+        content_->setStyleSheet(QStringLiteral("QPushButton { text-align: left; padding: 4px 8px; }"));
         contentLayout_ = new QVBoxLayout(content_);
         contentLayout_->setContentsMargins(0, 0, 0, 0);
         contentLayout_->setSpacing(2);
@@ -258,8 +253,12 @@ void Tray::renderMenu()
 }
 
 // NOLINTNEXTLINE(misc-no-recursion)
-void Tray::addMenuEntries(QVBoxLayout *layout, const QJsonArray &entries)
+void Tray::addMenuEntries(QVBoxLayout *layout, const QJsonArray &entries, int depth)
 {
+    constexpr int MAX_MENU_DEPTH = 8;
+    if (depth >= MAX_MENU_DEPTH) {
+        return;
+    }
     QWidget *parent = layout->parentWidget();
 
     for (const auto &value : visibleEntries(entries)) {
@@ -315,7 +314,7 @@ void Tray::addMenuEntries(QVBoxLayout *layout, const QJsonArray &entries)
                 auto *childLayout = new QVBoxLayout(container);
                 childLayout->setContentsMargins(0, 0, 0, 0);
                 childLayout->setSpacing(2);
-                addMenuEntries(childLayout, children);
+                addMenuEntries(childLayout, children, depth + 1);
                 layout->addWidget(container);
                 container->show();
             }
@@ -340,7 +339,6 @@ void Tray::addMenuEntries(QVBoxLayout *layout, const QJsonArray &entries)
 
         auto *button = new QPushButton(label, parent);
         button->setFlat(true);
-        button->setStyleSheet(QStringLiteral("text-align: left; padding: 4px 8px;"));
         button->setEnabled(entry.value("enabled").toBool(true));
         layout->addWidget(button);
         button->show();
