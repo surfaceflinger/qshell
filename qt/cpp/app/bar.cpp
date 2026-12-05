@@ -28,6 +28,7 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <cmath>
 
 Bar::Bar(QScreen *screen, bool bottom)
     : screen_(screen)
@@ -73,6 +74,7 @@ Bar::Bar(QScreen *screen, bool bottom)
     networkIndicator_ = makeIndicator();
     vpnIndicator_ = makeIndicator();
     batteryIndicator_ = makeIndicator();
+    batteryIndicator_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     brightnessIndicator_ = makeIndicator();
     peripheralIndicator_ = makeIndicator();
     for (QToolButton *indicator :
@@ -125,8 +127,8 @@ Bar::Bar(QScreen *screen, bool bottom)
     indicatorGroup_->onClick = [this] {
         openSettings();
     };
-    rightLayout->addWidget(tray_);
     rightLayout->addWidget(mediaPlayer_);
+    rightLayout->addWidget(tray_);
     rightLayout->addWidget(privacy_);
     rightLayout->addWidget(notifications_);
     rightLayout->addSpacing(4);
@@ -143,10 +145,10 @@ Bar::Bar(QScreen *screen, bool bottom)
     };
     connect(settingsButton_, &QToolButton::clicked, this, &Bar::openSettings);
 
-    popup_timer_ = new QTimer(this);
-    popup_timer_->setInterval(100);
-    connect(popup_timer_, &QTimer::timeout, this, &Bar::syncPopupState);
-    popup_timer_->start();
+    popupCloseTimer_ = new QTimer(this);
+    popupCloseTimer_->setSingleShot(true);
+    popupCloseTimer_->setInterval(150);
+    connect(popupCloseTimer_, &QTimer::timeout, this, &Bar::syncPopupState);
 
     root->addWidget(left_, 0, 0, Qt::AlignLeft | Qt::AlignVCenter);
     root->addWidget(clock_, 0, 1, Qt::AlignCenter);
@@ -168,11 +170,11 @@ Bar::Bar(QScreen *screen, bool bottom)
     layer_->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
     layer_->setScreen(screen);
 
-    tooltip_ = new Tooltip(screen, bottom_);
+    tooltip_ = std::make_unique<Tooltip>(screen, bottom_);
     tooltipHideTimer_ = new QTimer(this);
     tooltipHideTimer_->setSingleShot(true);
     tooltipHideTimer_->setInterval(80);
-    connect(tooltipHideTimer_, &QTimer::timeout, tooltip_, &QWidget::hide);
+    connect(tooltipHideTimer_, &QTimer::timeout, tooltip_.get(), &QWidget::hide);
     qApp->installEventFilter(this);
 
     connect(screen, &QScreen::geometryChanged, this, [this, height] {
@@ -250,9 +252,17 @@ void Bar::setBrightness(int value, int maximum, bool ddc)
     if (settings_) {
         settings_->setBrightness(value, maximum, ddc);
     }
+    int percent = 0;
+    if (maximum > 0) {
+        const int minRaw = ddc ? 0 : (std::max)(1, maximum / 100);
+        const int clamped = std::clamp(value, minRaw, maximum);
+        percent = maximum > minRaw
+            ? static_cast<int>(std::lround((clamped - minRaw) * 100.0 / (maximum - minRaw)))
+            : 100;
+    }
     setIndicator(brightnessIndicator_,
                  {QStringLiteral("brightness-high"), QStringLiteral("brightness-high-symbolic")},
-                 tr("Brightness %1%").arg(value),
+                 tr("Brightness %1%").arg(percent),
                  maximum > 0);
 }
 
@@ -273,6 +283,7 @@ void Bar::setBattery(int percent, bool charging, const QString &status, int heal
                  batteryIconNames(percent, charging),
                  tr("Battery %1% · %2").arg(percent).arg(status),
                  true);
+    batteryIndicator_->setText(QStringLiteral("%1%").arg(percent));
 }
 
 void Bar::setPeripherals(const QJsonArray &peripherals)
@@ -441,6 +452,7 @@ void Bar::openSettings()
     }
     activePopup_ = settings_;
     popupOpen_ = true;
+    popupCloseTimer_->stop();
     if (layer_) {
         layer_->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
     }
@@ -448,7 +460,6 @@ void Bar::openSettings()
     applyActiveStyle(settings_);
     settings_->adjustSize();
     settings_->show();
-    applyActivePalette(settings_);
     QApplication::setActiveWindow(settings_);
     settings_->activateWindow();
     settings_->setFocus(Qt::PopupFocusReason);
@@ -463,6 +474,7 @@ void Bar::openPopup(QWidget *popup, QWidget *anchor)
     tooltipHideTimer_->stop();
     activePopup_ = popup;
     popupOpen_ = true;
+    popupCloseTimer_->stop();
     if (layer_) {
         layer_->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
     }
@@ -471,7 +483,6 @@ void Bar::openPopup(QWidget *popup, QWidget *anchor)
     applyActiveStyle(popup);
     popup->adjustSize();
     popup->show();
-    applyActivePalette(popup);
     QApplication::setActiveWindow(popup);
     popup->activateWindow();
     popup->setFocus(Qt::PopupFocusReason);
@@ -509,7 +520,7 @@ void Bar::syncPopupState()
                 || (activePopup_ && activePopup_->isAncestorOf(active))));
 
     if (open) {
-        closedTicks_ = 0;
+        popupCloseTimer_->stop();
         if (!popupOpen_) {
             popupOpen_ = true;
             indicatorGroup_->setPinned(true);
@@ -522,13 +533,8 @@ void Bar::syncPopupState()
     if (!popupOpen_) {
         return;
     }
-    // Ignore the short hidden state a popup resize can produce.
-    if (++closedTicks_ < 3) {
-        return;
-    }
     popupOpen_ = false;
     activePopup_ = nullptr;
-    closedTicks_ = 0;
     indicatorGroup_->setPinned(false);
     indicatorGroup_->clearHover();
     layer_->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
@@ -536,44 +542,59 @@ void Bar::syncPopupState()
 
 bool Bar::eventFilter(QObject *object, QEvent *event)
 {
-    if (event->type() == QEvent::KeyPress && activePopup_ && activePopup_->isVisible()) {
+    const QEvent::Type type = event->type();
+    if (type == QEvent::Hide) {
+        if (popupOpen_ && (object == activePopup_ || object == settings_)) {
+            popupCloseTimer_->start();
+        }
+        return QWidget::eventFilter(object, event);
+    }
+    if (type != QEvent::KeyPress && type != QEvent::Wheel && type != QEvent::Enter
+        && type != QEvent::Leave) {
+        return QWidget::eventFilter(object, event);
+    }
+
+    if (type == QEvent::KeyPress && activePopup_ && activePopup_->isVisible()) {
         auto *key = static_cast<QKeyEvent *>(event);
         if (key->key() == Qt::Key_Escape) {
             activePopup_->hide();
             event->accept();
             return true;
         }
+        return QWidget::eventFilter(object, event);
     }
 
-    if (event->type() == QEvent::Wheel && audioIndicator_->isVisible()
-        && audioIndicator_->underMouse()) {
-        auto *wheel = static_cast<QWheelEvent *>(event);
-        const int delta = wheel->angleDelta().y() != 0 ? wheel->angleDelta().y()
-                                                       : wheel->pixelDelta().y();
-        if (delta != 0 && maxVolume_ > 0) {
-            const int step = (std::max)(1, volumeStep_);
-            int next = delta > 0 ? ((volume_ / step) + 1) * step
-                                 : ((volume_ - 1) / step) * step;
-            next = std::clamp(next, 0, maxVolume_);
-            volume_ = next;
-            ashell_qt_set_sink_volume(static_cast<unsigned int>(next));
-            tooltip_->hide();
-            tooltipHideTimer_->stop();
-            event->accept();
-            return true;
+    if (type == QEvent::Wheel) {
+        if (audioIndicator_->isVisible() && audioIndicator_->underMouse()) {
+            auto *wheel = static_cast<QWheelEvent *>(event);
+            const int delta = wheel->angleDelta().y() != 0 ? wheel->angleDelta().y()
+                                                           : wheel->pixelDelta().y();
+            if (delta != 0 && maxVolume_ > 0) {
+                const int step = (std::max)(1, volumeStep_);
+                int next = delta > 0 ? ((volume_ / step) + 1) * step
+                                     : ((volume_ - 1) / step) * step;
+                next = std::clamp(next, 0, maxVolume_);
+                volume_ = next;
+                ashell_qt_set_sink_volume(static_cast<unsigned int>(next));
+                tooltip_->hide();
+                tooltipHideTimer_->stop();
+                event->accept();
+                return true;
+            }
         }
+        return QWidget::eventFilter(object, event);
     }
 
     auto *widget = qobject_cast<QWidget *>(object);
     if (widget && widget->window() == this && !widget->toolTip().isEmpty()) {
-        if (event->type() == QEvent::Enter) {
+        if (type == QEvent::Enter) {
             tooltipHideTimer_->stop();
             if (widget == peripheralIndicator_ && !peripheralRows_.isEmpty()) {
                 tooltip_->showRows(peripheralRows_, widget);
             } else {
                 tooltip_->showText(widget->toolTip(), widget);
             }
-        } else if (event->type() == QEvent::Leave) {
+        } else if (type == QEvent::Leave) {
             tooltipHideTimer_->start();
         }
     }

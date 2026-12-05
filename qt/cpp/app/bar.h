@@ -13,6 +13,7 @@
 
 #include <QWidget>
 #include <functional>
+#include <memory>
 
 class IndicatorButton;
 class IndicatorGroup;
@@ -77,7 +78,7 @@ private:
 
     QScreen *screen_;
     bool bottom_ = false;
-    Tooltip *tooltip_ = nullptr;
+    std::unique_ptr<Tooltip> tooltip_;
     QTimer *tooltipHideTimer_ = nullptr;
     QVector<TooltipRow> peripheralRows_;
     int volume_ = 0;
@@ -104,9 +105,8 @@ private:
     QToolButton *settingsButton_ = nullptr;
     IndicatorGroup *indicatorGroup_ = nullptr;
     Settings *settings_ = nullptr;
-    QTimer *popup_timer_ = nullptr;
+    QTimer *popupCloseTimer_ = nullptr;
     QWidget *activePopup_ = nullptr;
     bool popupOpen_ = false;
-    int closedTicks_ = 0;
     LayerShellQt::Window *layer_ = nullptr;
 };

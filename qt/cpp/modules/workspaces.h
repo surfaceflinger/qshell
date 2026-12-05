@@ -8,6 +8,7 @@ class QHBoxLayout;
 class QJsonArray;
 class QJsonObject;
 class QScreen;
+class WorkspaceButton;
 
 class Workspaces : public QWidget
 {
@@ -21,9 +22,11 @@ protected:
 
 private:
     void addWorkspace(const QJsonObject &workspace);
+    void updateButton(WorkspaceButton *button, const QJsonObject &workspace);
 
     QScreen *screen_ = nullptr;
     QHBoxLayout *layout_ = nullptr;
     QVector<qint64> workspaceIds_;
+    QVector<WorkspaceButton *> buttons_;
     int activeWorkspace_ = -1;
 };

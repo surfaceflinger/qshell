@@ -19,7 +19,7 @@ complete parity, where ashell exposes them.
 
 ### Workspaces
 
-- [ ] `indicator_format = "NameAndIcons"`: show workspace name plus window icons; the niri backend currently sends only id/name/active/urgent.
+- [x] `indicator_format = "NameAndIcons"`: show workspace name plus window icons.
 
 ### Tempo
 
@@ -29,7 +29,7 @@ Weather is not required for this config (`weather_indicator = "None"`). Added by
 
 ### Indicators and OSD
 
-- [ ] Battery bar format: default is `IconAndPercentage`, qshell only shows the icon.
+- [x] Battery bar format: default is `IconAndPercentage`.
 - [ ] Airplane and idle-inhibitor OSD feedback.
 
 ### Behavior
