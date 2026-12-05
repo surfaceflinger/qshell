@@ -133,13 +133,12 @@ async fn run_ddc(cb: EventFn) {
             }
 
             let (current, max) = read_ddc(&bus)?;
-            let step = (max / 20).max(1);
-            let change = step.saturating_mul(delta.unsigned_abs());
-            let value = if delta >= 0 {
-                current.saturating_add(change).min(max)
-            } else {
-                current.saturating_sub(change).max(1)
-            };
+            if max == 0 {
+                return None;
+            }
+            let current_pct = ((f64::from(current) * 100.0) / f64::from(max)).round() as u32;
+            let next_pct = snap_percent(current_pct, 5, delta);
+            let value = ((f64::from(next_pct) * f64::from(max)) / 100.0).round() as u32;
             write_ddc(&bus, value)?;
             Some((value, max))
         })
@@ -206,13 +205,29 @@ fn backlight_min(max: u32) -> u32 {
     (max / 100).max(1)
 }
 
-fn next_value(current: u32, max: u32, up: bool) -> u32 {
-    let step = (max / 20).max(1);
-    if up {
-        (current + step).min(max)
+fn snap_percent(current: u32, step: u32, delta: i32) -> u32 {
+    let step = step.max(1);
+    if delta >= 0 {
+        ((current / step) + delta.unsigned_abs())
+            .saturating_mul(step)
+            .min(100)
     } else {
-        current.saturating_sub(step).max(backlight_min(max))
+        let steps_down = delta.unsigned_abs().saturating_sub(1);
+        (current.saturating_sub(1) / step)
+            .saturating_sub(steps_down)
+            .saturating_mul(step)
     }
+}
+
+fn next_value(current: u32, max: u32, up: bool) -> u32 {
+    let min = backlight_min(max);
+    if max <= min {
+        return max;
+    }
+    let clamped = current.clamp(min, max);
+    let current_pct = ((f64::from(clamped - min) * 100.0) / f64::from(max - min)).round() as u32;
+    let next_pct = snap_percent(current_pct, 5, if up { 1 } else { -1 });
+    min + ((f64::from(next_pct) * f64::from(max - min)) / 100.0).round() as u32
 }
 
 fn detect_bus() -> Option<String> {
@@ -268,4 +283,20 @@ fn emit(cb: EventFn, value: u32, max: u32, ddc: bool) {
         return;
     };
     cb(json.as_ptr());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snap_percent_aligns_to_step_multiples() {
+        assert_eq!(snap_percent(63, 5, 1), 65);
+        assert_eq!(snap_percent(65, 5, 1), 70);
+        assert_eq!(snap_percent(63, 5, -1), 60);
+        assert_eq!(snap_percent(60, 5, -1), 55);
+        assert_eq!(snap_percent(63, 5, -2), 55);
+        assert_eq!(snap_percent(0, 5, -1), 0);
+        assert_eq!(snap_percent(100, 5, 1), 100);
+    }
 }

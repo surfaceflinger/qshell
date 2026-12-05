@@ -133,15 +133,17 @@ fn adjust(audio: &Audio, state: &Mutex<AudioData>, up: bool) {
         return;
     };
 
-    let step = NORMAL_VOLUME * volume_step() / 100;
-    let max = NORMAL_VOLUME * max_volume() / 100;
-    let volume = if up {
-        (sink.volume + step).min(max)
+    let current = sink.volume * 100 / NORMAL_VOLUME;
+    let step = volume_step().max(1);
+    let next = if up {
+        ((current / step) + 1)
+            .saturating_mul(step)
+            .min(max_volume())
     } else {
-        sink.volume.saturating_sub(step)
+        (current.saturating_sub(1) / step).saturating_mul(step)
     };
 
-    execute(audio, AudioCommand::SinkVolume(volume));
+    execute(audio, AudioCommand::SinkVolume(crate::audio::units(next)));
 }
 
 fn execute(audio: &Audio, command: AudioCommand) {

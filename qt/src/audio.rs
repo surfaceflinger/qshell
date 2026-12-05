@@ -51,7 +51,7 @@ pub fn set_source_mute(mute: bool) {
     execute_current(AudioCommand::SetSourceMute(mute));
 }
 
-fn units(percent: u32) -> u32 {
+pub(crate) fn units(percent: u32) -> u32 {
     // Round up: PulseAudio truncates when reporting back, so a truncated
     // target would show one percent lower than the requested step.
     (NORMAL_VOLUME * percent.min(max_volume())).div_ceil(100)
