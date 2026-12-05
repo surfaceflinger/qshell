@@ -2,6 +2,9 @@
 
 #include "theme.h"
 
+#include <QCoreApplication>
+#include <QGuiApplication>
+#include <QHash>
 #include <QImage>
 #include <QPainter>
 #include <QPixmap>
@@ -9,36 +12,111 @@
 #include <QToolButton>
 
 #include <algorithm>
+#include <cmath>
+
+namespace
+{
+
+struct IconCacheKey
+{
+    QStringList names;
+    int size = 0;
+    QRgb color = 0;
+    int dprPercent = 100;
+
+    bool operator==(const IconCacheKey &) const = default;
+};
+
+size_t qHash(const IconCacheKey &key, size_t seed = 0) noexcept
+{
+    return qHashMulti(seed, key.names, key.size, key.color, key.dprPercent);
+}
+
+QHash<IconCacheKey, QIcon> &iconCache()
+{
+    static QHash<IconCacheKey, QIcon> cache;
+    static const bool registered = [] {
+        // Clear QPixmap-backed icons before QGuiApplication tears down.
+        qAddPostRoutine([] {
+            iconCache().clear();
+        });
+        return true;
+    }();
+    (void)registered;
+    return cache;
+}
+
+} // namespace
+
+QIcon tintIcon(const QIcon &source, int size, const QColor &color)
+{
+    const QPixmap mask = source.pixmap(size, size);
+    if (mask.isNull()) {
+        return {};
+    }
+
+    QImage image = mask.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    QImage colored(image.size(), QImage::Format_ARGB32_Premultiplied);
+    colored.setDevicePixelRatio(image.devicePixelRatio());
+    colored.fill(Qt::transparent);
+
+    QPainter painter(&colored);
+    painter.drawImage(0, 0, image);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(QRectF(QPointF(0, 0), colored.deviceIndependentSize()), color);
+    painter.end();
+
+    return {QPixmap::fromImage(colored)};
+}
 
 QIcon themedIcon(const QColor &color, int size, const QStringList &names)
 {
+    static QString cachedTheme;
+    auto &cache = iconCache();
+
+    const QString theme = QIcon::themeName();
+    if (theme != cachedTheme) {
+        cache.clear();
+        cachedTheme = theme;
+    }
+
+    const qreal dpr = qApp ? qApp->devicePixelRatio() : 1.0;
+    const IconCacheKey key{
+        .names = names,
+        .size = size,
+        .color = color.rgba(),
+        .dprPercent = static_cast<int>(std::lround(dpr * 100.0)),
+    };
+    if (const auto it = cache.constFind(key); it != cache.cend()) {
+        return it.value();
+    }
+
+    QIcon result;
     for (const QString &name : names) {
-        QIcon source = QIcon::fromTheme(name);
+        const QIcon source = QIcon::fromTheme(name);
         if (source.isNull()) {
             continue;
         }
 
-        const QPixmap mask = source.pixmap(size, size);
-        if (mask.isNull()) {
-            continue;
-        }
         if (!name.endsWith(QStringLiteral("-symbolic"))) {
-            return source;
+            if (source.pixmap(size, size).isNull()) {
+                continue;
+            }
+            result = source;
+            break;
         }
 
-        QImage image = mask.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
-        QImage colored(image.size(), QImage::Format_ARGB32_Premultiplied);
-        colored.fill(Qt::transparent);
-
-        QPainter painter(&colored);
-        painter.drawImage(0, 0, image);
-        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        painter.fillRect(colored.rect(), color);
-        painter.end();
-
-        return {QPixmap::fromImage(colored)};
+        result = tintIcon(source, size, color);
+        if (!result.isNull()) {
+            break;
+        }
     }
-    return {};
+
+    if (cache.size() >= 256) {
+        cache.clear();
+    }
+    cache.insert(key, result);
+    return result;
 }
 
 void applyIcon(QToolButton *button, const QIcon &icon, const QString &title)

@@ -25,13 +25,15 @@ public:
 
     std::function<void()> onResized;
 
+protected:
+    void hideEvent(QHideEvent *event) override;
+
 private:
     void showWifiMenu(const QPoint &position);
     void submitPassword();
     void cancelPassword();
     QIcon signalIcon(int strength);
 
-    bool updating_ = false;
     QToolButton *wifi_ = nullptr;
     QGroupBox *networkGroup_ = nullptr;
     QToolButton *networkScan_ = nullptr;
@@ -59,7 +61,6 @@ public:
     std::function<void()> onResized;
 
 private:
-    bool updating_ = false;
     bool shown_ = false;
     QGroupBox *vpnGroup_ = nullptr;
     QToolButton *vpnHeaderButton_ = nullptr;

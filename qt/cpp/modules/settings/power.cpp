@@ -55,10 +55,10 @@ void PowerPanel::setBattery(int percent, bool charging, const QString &status, i
     batteryHasChargeLimit_ = hasChargeLimit;
     batteryChargeLimit_ = chargeLimit;
 
-    const bool wasVisible = batteryButton_->isVisible();
+    const bool wasHidden = batteryButton_->isHidden();
     if (percent < 0) {
         batteryButton_->setVisible(false);
-        if (wasVisible && onResized) {
+        if (!wasHidden && onResized) {
             onResized();
         }
         return;
@@ -82,7 +82,7 @@ void PowerPanel::setBattery(int percent, bool charging, const QString &status, i
     batteryButton_->setText(QStringLiteral("%1%").arg(percent));
     batteryButton_->setToolTip(details.join(QStringLiteral(" · ")));
     batteryButton_->setVisible(true);
-    if (!wasVisible && onResized) {
+    if (wasHidden && onResized) {
         onResized();
     }
 }
@@ -114,13 +114,14 @@ QString PowerPanel::statusLabel(const QString &status)
 
 void PowerPanel::showBatteryMenu()
 {
-    QMenu menu(this);
-    auto info = [&menu](const QString &text) {
-        QAction *action = menu.addAction(text);
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    auto info = [menu](const QString &text) {
+        QAction *action = menu->addAction(text);
         action->setEnabled(false);
     };
-    auto infoIcon = [&menu](const QIcon &icon, const QString &text) {
-        QAction *action = menu.addAction(icon, text);
+    auto infoIcon = [menu](const QIcon &icon, const QString &text) {
+        QAction *action = menu->addAction(icon, text);
         action->setEnabled(false);
     };
 
@@ -139,7 +140,7 @@ void PowerPanel::showBatteryMenu()
         info(tr("Health: %1%").arg(batteryHealth_));
     }
     if (batteryHasChargeLimit_) {
-        QAction *limit = menu.addAction(tr("Charge limit"));
+        QAction *limit = menu->addAction(tr("Charge limit"));
         limit->setCheckable(true);
         limit->setChecked(batteryChargeLimit_);
         connect(limit, &QAction::triggered, this, [] {
@@ -147,7 +148,7 @@ void PowerPanel::showBatteryMenu()
         });
     }
     if (!peripherals_.isEmpty()) {
-        menu.addSeparator();
+        menu->addSeparator();
         info(tr("Peripherals"));
         for (const auto &value : peripherals_) {
             const QJsonObject peripheral = value.toObject();
@@ -159,25 +160,34 @@ void PowerPanel::showBatteryMenu()
         }
     }
 
-    if (menu.actions().isEmpty()) {
+    if (menu->actions().isEmpty()) {
+        delete menu;
         return;
     }
-    menu.exec(batteryButton_->mapToGlobal(QPoint(0, batteryButton_->height())));
+    menu->popup(batteryButton_->mapToGlobal(QPoint(0, batteryButton_->height())));
 }
 
 void PowerPanel::showPowerMenu()
 {
-    QMenu menu(this);
-    auto add = [this, &menu](const QString &label, const QString &command, const QString &question) {
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    auto add = [this, menu](const QString &label, const QString &command, const QString &question) {
         if (command.isEmpty()) {
             return;
         }
-        menu.addAction(label, [this, label, command, question] {
-            if (!question.isEmpty() && !confirmAction(label, question)) {
+        menu->addAction(label, this, [this, label, command, question] {
+            if (question.isEmpty()) {
+                QProcess::startDetached(QStringLiteral("/bin/sh"),
+                                        {QStringLiteral("-c"), command});
                 return;
             }
-            QProcess::startDetached(QStringLiteral("/bin/sh"),
-                                    {QStringLiteral("-c"), command});
+            auto *dialog = new ConfirmDialog(screen(), label, question);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            connect(dialog, &QDialog::accepted, dialog, [command] {
+                QProcess::startDetached(QStringLiteral("/bin/sh"),
+                                        {QStringLiteral("-c"), command});
+            });
+            dialog->open();
         });
     };
 
@@ -187,14 +197,9 @@ void PowerPanel::showPowerMenu()
     add(tr("Reboot"), config.reboot_cmd, tr("The computer will restart."));
     add(tr("Shut down"), config.shutdown_cmd, tr("The computer will shut down."));
 
-    if (menu.actions().isEmpty()) {
+    if (menu->actions().isEmpty()) {
+        delete menu;
         return;
     }
-    menu.exec(powerButton_->mapToGlobal(QPoint(0, powerButton_->height())));
-}
-
-bool PowerPanel::confirmAction(const QString &title, const QString &text)
-{
-    ConfirmDialog dialog(screen(), title, text);
-    return dialog.exec() == QDialog::Accepted;
+    menu->popup(powerButton_->mapToGlobal(QPoint(0, powerButton_->height())));
 }

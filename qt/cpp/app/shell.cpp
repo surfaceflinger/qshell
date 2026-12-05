@@ -13,6 +13,12 @@
 
 #include <algorithm>
 
+Shell::~Shell()
+{
+    QObject::disconnect(screenAddedConn_);
+    QObject::disconnect(screenRemovedConn_);
+}
+
 void Shell::start()
 {
     for (QScreen *screen : QGuiApplication::screens()) {
@@ -20,19 +26,21 @@ void Shell::start()
         addOsd(screen);
     }
 
-    QObject::connect(qApp, &QGuiApplication::screenAdded, qApp, [this](QScreen *screen) {
+    screenAddedConn_ =
+        QObject::connect(qApp, &QGuiApplication::screenAdded, qApp, [this](QScreen *screen) {
         addBar(screen);
         addOsd(screen);
     });
-    QObject::connect(qApp, &QGuiApplication::screenRemoved, qApp, [this](QScreen *screen) {
+    screenRemovedConn_ =
+        QObject::connect(qApp, &QGuiApplication::screenRemoved, qApp, [this](QScreen *screen) {
         removeBar(screen);
         removeOsd(screen);
     });
 }
 
-void Shell::handleEvent(const QString &json)
+void Shell::handleEvent(const QByteArray &json)
 {
-    const QJsonDocument document = QJsonDocument::fromJson(json.toUtf8());
+    const QJsonDocument document = QJsonDocument::fromJson(json);
     if (!document.isObject()) {
         return;
     }

@@ -58,18 +58,13 @@ BluetoothPanel::BluetoothPanel(QWidget *parent)
     groupLayout->addWidget(list_);
     layout->addWidget(group_);
 
-    connect(toggle_, &QToolButton::toggled, this, [this](bool on) {
-        if (!updating_) {
-            ashell_qt_set_bluetooth(on);
-        }
+    connect(toggle_, &QToolButton::toggled, this, [](bool on) {
+        ashell_qt_set_bluetooth(on);
     });
     connect(scan_, &QToolButton::clicked, this, [] {
         ashell_qt_scan_bluetooth();
     });
-    connect(list_, &QListWidget::itemChanged, this, [this](QListWidgetItem *item) {
-        if (updating_) {
-            return;
-        }
+    connect(list_, &QListWidget::itemChanged, this, [](QListWidgetItem *item) {
         ashell_qt_connect_bluetooth(item->data(Qt::UserRole).toString().toUtf8().constData());
     });
     list_->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -85,9 +80,11 @@ void BluetoothPanel::setBluetooth(const QJsonObject &data)
     const bool powered = data.value("powered").toBool();
     const bool discovering = data.value("discovering").toBool();
 
-    updating_ = true;
-    toggle_->setEnabled(available);
-    toggle_->setChecked(powered);
+    {
+        const QSignalBlocker blocker(toggle_);
+        toggle_->setEnabled(available);
+        toggle_->setChecked(powered);
+    }
     group_->setEnabled(available);
     scan_->setEnabled(powered && !discovering);
     if (listShown_ != powered) {
@@ -97,32 +94,11 @@ void BluetoothPanel::setBluetooth(const QJsonObject &data)
             onResized();
         }
     }
-    updating_ = false;
-
-    toggle_->setIcon(themedIcon(activeTextColor(this),
-                                16,
-                                powered ? QStringList{QStringLiteral(
-                                                          "network-bluetooth-activated-symbolic"),
-                                                      QStringLiteral("network-bluetooth-symbolic")}
-                                        : QStringList{QStringLiteral(
-                                                          "network-bluetooth-inactive-symbolic"),
-                                                      QStringLiteral("network-bluetooth-symbolic")}));
 
     std::vector<QJsonObject> devices;
-    QString signature = QString::number(powered ? 1 : 0);
     for (const auto &value : data.value("devices").toArray()) {
-        const QJsonObject device = value.toObject();
-        devices.push_back(device);
-        signature += QLatin1Char('|') + device.value("name").toString()
-            + QLatin1Char(device.value("connected").toBool() ? 'c' : '-')
-            + QLatin1Char(device.value("paired").toBool() ? 'p' : '-')
-            + (device.contains("battery") ? QString::number(device.value("battery").toInt())
-                                          : QStringLiteral("x"));
+        devices.push_back(value.toObject());
     }
-    if (signature == signature_) {
-        return;
-    }
-    signature_ = signature;
 
     std::ranges::sort(devices, [](const QJsonObject &a, const QJsonObject &b) {
         const bool aConnected = a.value("connected").toBool();
@@ -144,6 +120,29 @@ void BluetoothPanel::setBluetooth(const QJsonObject &data)
         }
         return a.value("name").toString() < b.value("name").toString();
     });
+
+    QString signature = QString::number(powered ? 1 : 0);
+    for (const QJsonObject &device : devices) {
+        signature += QLatin1Char('|') + device.value("path").toString() + QLatin1Char(':')
+            + device.value("name").toString()
+            + QLatin1Char(device.value("connected").toBool() ? 'c' : '-')
+            + QLatin1Char(device.value("paired").toBool() ? 'p' : '-')
+            + (device.contains("battery") ? QString::number(device.value("battery").toInt())
+                                          : QStringLiteral("x"));
+    }
+    if (signature == signature_) {
+        return;
+    }
+    signature_ = signature;
+
+    toggle_->setIcon(themedIcon(activeTextColor(this),
+                                16,
+                                powered ? QStringList{QStringLiteral(
+                                                          "network-bluetooth-activated-symbolic"),
+                                                      QStringLiteral("network-bluetooth-symbolic")}
+                                        : QStringList{QStringLiteral(
+                                                          "network-bluetooth-inactive-symbolic"),
+                                                      QStringLiteral("network-bluetooth-symbolic")}));
 
     const QSignalBlocker blocker(list_);
     list_->clear();
@@ -180,20 +179,21 @@ void BluetoothPanel::showBluetoothMenu(const QPoint &position)
     const bool connected = item->data(Qt::UserRole + 1).toBool();
     const bool paired = item->data(Qt::UserRole + 2).toBool();
 
-    QMenu menu(this);
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
     if (connected) {
-        menu.addAction(tr("Disconnect"), [path] {
+        menu->addAction(tr("Disconnect"), this, [path] {
             ashell_qt_connect_bluetooth(path.toUtf8().constData());
         });
     } else {
-        menu.addAction(tr("Connect"), [path] {
+        menu->addAction(tr("Connect"), this, [path] {
             ashell_qt_connect_bluetooth(path.toUtf8().constData());
         });
     }
     if (paired) {
-        menu.addAction(tr("Forget"), [path] {
+        menu->addAction(tr("Forget"), this, [path] {
             ashell_qt_forget_bluetooth(path.toUtf8().constData());
         });
     }
-    menu.exec(list_->viewport()->mapToGlobal(position));
+    menu->popup(list_->viewport()->mapToGlobal(position));
 }

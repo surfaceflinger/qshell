@@ -4,7 +4,6 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QLayoutItem>
 #include <QMargins>
 #include <QScreen>
 #include <QVBoxLayout>
@@ -69,49 +68,65 @@ void Tooltip::showRows(const QVector<TooltipRow> &rows, QWidget *anchor)
         return;
     }
 
-    while (QLayoutItem *item = contentLayout_->takeAt(0)) {
-        delete item->widget();
-        delete item;
-    }
-
     const int maxWidth = (std::min)(520, screen_->geometry().width() / 2);
     int contentWidth = 0;
     int contentHeight = 0;
-    for (const TooltipRow &row : rows) {
+
+    while (rowPool_.size() < rows.size()) {
         auto *line = new QWidget(frame_);
         auto *lineLayout = new QHBoxLayout(line);
         lineLayout->setContentsMargins(0, 0, 0, 0);
         lineLayout->setSpacing(6);
 
-        if (!row.icon.isNull()) {
-            auto *icon = new QLabel(line);
-            icon->setPixmap(row.icon.pixmap(16, 16));
-            icon->setFixedSize(16, 16);
-            lineLayout->addWidget(icon, 0, Qt::AlignVCenter);
-        }
+        auto *icon = new QLabel(line);
+        icon->setFixedSize(16, 16);
+        lineLayout->addWidget(icon, 0, Qt::AlignVCenter);
 
-        auto *text = new QLabel(row.text, line);
+        auto *text = new QLabel(line);
         text->setTextFormat(Qt::PlainText);
-        const QFontMetrics metrics(text->font());
-        const int textWidth = metrics.horizontalAdvance(row.text);
-        const bool wrap = textWidth > maxWidth;
-        const int width = wrap ? maxWidth : textWidth + 2;
-        text->setWordWrap(wrap);
-        text->setFixedWidth(width);
-        text->setFixedHeight(wrap ? (std::max)(metrics.lineSpacing(), text->heightForWidth(width))
-                                  : metrics.lineSpacing());
         lineLayout->addWidget(text);
         lineLayout->addStretch(1);
 
-        lineLayout->activate();
-        line->ensurePolished();
-        const QSize lineHint = line->sizeHint();
-        // QWidgetItem keeps a stale zero hint for rows added to a visible
+        contentLayout_->addWidget(line);
+        rowPool_.append({.line = line, .icon = icon, .text = text});
+    }
+
+    for (qsizetype i = 0; i < rowPool_.size(); ++i) {
+        auto &slot = rowPool_[i];
+        if (i >= rows.size()) {
+            slot.line->hide();
+            continue;
+        }
+
+        const TooltipRow &row = rows[i];
+        if (row.icon.isNull()) {
+            slot.icon->hide();
+        } else {
+            slot.icon->setPixmap(row.icon.pixmap(16, 16));
+            slot.icon->show();
+        }
+
+        // NOLINTNEXTLINE(custom-qt-kde-lint-qlabel-qmessagebox-unescaped-rich-text)
+        slot.text->setText(row.text);
+        const QFontMetrics metrics(slot.text->font());
+        const int textWidth = metrics.horizontalAdvance(row.text);
+        const bool wrap = textWidth > maxWidth;
+        const int width = wrap ? maxWidth : textWidth + 2;
+        slot.text->setWordWrap(wrap);
+        slot.text->setFixedWidth(width);
+        slot.text->setFixedHeight(
+            wrap ? (std::max)(metrics.lineSpacing(), slot.text->heightForWidth(width))
+                 : metrics.lineSpacing());
+
+        slot.line->show();
+        slot.line->layout()->activate();
+        slot.line->ensurePolished();
+        const QSize lineHint = slot.line->sizeHint();
+        // QWidgetItem keeps a stale zero hint for rows shown in a visible
         // layout, so pin the minimum size the layout must honor.
-        line->setMinimumSize(lineHint);
+        slot.line->setMinimumSize(lineHint);
         contentWidth = (std::max)(contentWidth, lineHint.width());
         contentHeight += lineHint.height();
-        contentLayout_->addWidget(line);
     }
 
     if (rows.size() > 1) {

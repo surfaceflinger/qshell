@@ -30,7 +30,6 @@ public:
     void setNetwork(const QJsonObject &data);
     void setBluetooth(const QJsonObject &data);
     void showPassword(qint64 id, const QString &ssid);
-    void showPasswordForConnect(const QString &ssid);
     void refreshSize();
     void setBrightness(int value, int maximum, bool ddc);
     void setBattery(int percent, bool charging, const QString &status, int health, int time,
@@ -42,7 +41,6 @@ public:
 private:
     void scheduleResize();
 
-    bool updating_ = false;
     QToolButton *airplane_ = nullptr;
     QToolButton *idle_ = nullptr;
     QComboBox *powerProfile_ = nullptr;

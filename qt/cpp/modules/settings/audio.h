@@ -23,7 +23,6 @@ private:
     void updateSourceIcon(bool muted);
     void updateMuteButton(QToolButton *button, const QStringList &names, bool muted);
 
-    bool updating_ = false;
     QToolButton *sinkMute_ = nullptr;
     QSlider *sinkVolume_ = nullptr;
     QLabel *sinkValue_ = nullptr;

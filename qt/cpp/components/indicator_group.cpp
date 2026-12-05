@@ -1,12 +1,11 @@
 #include "components/indicator_group.h"
 
-#include <QCursor>
+#include <QEnterEvent>
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QStyle>
 #include <QStyleOptionToolButton>
-#include <QTimer>
 #include <QToolButton>
 
 IndicatorGroup::IndicatorGroup(QWidget *parent)
@@ -16,7 +15,6 @@ IndicatorGroup::IndicatorGroup(QWidget *parent)
     layout_ = new QHBoxLayout(this);
     layout_->setContentsMargins(0, 0, 0, 0);
     layout_->setSpacing(0);
-    installEventFilter(this);
 }
 
 void IndicatorGroup::add(QToolButton *button)
@@ -24,7 +22,6 @@ void IndicatorGroup::add(QToolButton *button)
     button->setParent(this);
     button->setIconSize(QSize(16, 16));
     button->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-    button->installEventFilter(this);
     layout_->addWidget(button);
 }
 
@@ -62,9 +59,25 @@ void IndicatorGroup::setHovered(bool hovered)
 
 void IndicatorGroup::refreshHover()
 {
-    if (rect().contains(mapFromGlobal(QCursor::pos()))) {
+    if (underMouse()) {
         setHovered(true);
     }
+}
+
+void IndicatorGroup::enterEvent(QEnterEvent *event)
+{
+    if (!pinned_) {
+        setHovered(true);
+    }
+    QWidget::enterEvent(event);
+}
+
+void IndicatorGroup::leaveEvent(QEvent *event)
+{
+    if (!pinned_) {
+        setHovered(false);
+    }
+    QWidget::leaveEvent(event);
 }
 
 void IndicatorGroup::mouseReleaseEvent(QMouseEvent *event)
@@ -72,27 +85,6 @@ void IndicatorGroup::mouseReleaseEvent(QMouseEvent *event)
     if (rect().contains(event->position().toPoint()) && onClick) {
         onClick();
     }
-}
-
-bool IndicatorGroup::eventFilter(QObject *object, QEvent *event)
-{
-    if (pinned_) {
-        return QWidget::eventFilter(object, event);
-    }
-    if (event->type() == QEvent::Enter) {
-        hovered_ = true;
-        update();
-    } else if (event->type() == QEvent::Leave) {
-        // Only a leave that really ends up outside clears; a child being
-        // hidden or the pointer moving between buttons does not.
-        QTimer::singleShot(0, this, [this] {
-            if (!pinned_ && !rect().contains(mapFromGlobal(QCursor::pos()))) {
-                hovered_ = false;
-                update();
-            }
-        });
-    }
-    return QWidget::eventFilter(object, event);
 }
 
 void IndicatorGroup::paintEvent(QPaintEvent *)

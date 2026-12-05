@@ -63,6 +63,7 @@ NetworkPanel::NetworkPanel(QWidget *parent)
     passwordBox_ = new QGroupBox(tr("Wi-Fi password"), this);
     auto *passwordLayout = new QVBoxLayout(passwordBox_);
     passwordLabel_ = new QLabel(passwordBox_);
+    passwordLabel_->setTextFormat(Qt::PlainText);
     passwordEdit_ = new QLineEdit(passwordBox_);
     passwordEdit_->setEchoMode(QLineEdit::Password);
     auto *passwordButtons = new QHBoxLayout();
@@ -89,18 +90,13 @@ NetworkPanel::NetworkPanel(QWidget *parent)
         showPasswordForConnect(ssid);
     });
 
-    connect(wifi_, &QToolButton::toggled, this, [this](bool on) {
-        if (!updating_) {
-            ashell_qt_set_wifi(on);
-        }
+    connect(wifi_, &QToolButton::toggled, this, [](bool on) {
+        ashell_qt_set_wifi(on);
     });
     connect(networkScan_, &QToolButton::clicked, this, [] {
         ashell_qt_scan_wifi();
     });
     connect(wifiList_, &QListWidget::itemChanged, this, [this](QListWidgetItem *item) {
-        if (updating_) {
-            return;
-        }
         if (item->checkState() != Qt::Checked) {
             // Wi-Fi picks one network: unchecking the current one is a no-op.
             const QSignalBlocker blocker(wifiList_);
@@ -146,9 +142,11 @@ void NetworkPanel::setNetwork(const QJsonObject &data)
     const bool available = data.value("available").toBool();
     const bool enabled = data.value("wifi_enabled").toBool();
 
-    updating_ = true;
-    wifi_->setEnabled(available);
-    wifi_->setChecked(enabled);
+    {
+        const QSignalBlocker blocker(wifi_);
+        wifi_->setEnabled(available);
+        wifi_->setChecked(enabled);
+    }
     networkGroup_->setEnabled(available);
     networkScan_->setEnabled(enabled);
     if (wifiListShown_ != enabled) {
@@ -158,15 +156,6 @@ void NetworkPanel::setNetwork(const QJsonObject &data)
             onResized();
         }
     }
-    updating_ = false;
-
-    wifi_->setIcon(themedIcon(activeTextColor(this),
-                              16,
-                              enabled ? QStringList{QStringLiteral("network-wireless-signal-good"),
-                                                    QStringLiteral(
-                                                        "network-wireless-signal-good-symbolic")}
-                                      : QStringList{
-                                            QStringLiteral("network-wireless-disconnected-symbolic")}));
 
     QStringList active;
     for (const auto &value : data.value("active").toArray()) {
@@ -174,15 +163,8 @@ void NetworkPanel::setNetwork(const QJsonObject &data)
     }
 
     std::vector<QJsonObject> networks;
-    QString signature = QString::number(enabled ? 1 : 0) + active.join(QLatin1Char(','));
     for (const auto &value : data.value("networks").toArray()) {
-        const QJsonObject network = value.toObject();
-        networks.push_back(network);
-        signature += QLatin1Char('|') + network.value("ssid").toString()
-            + QLatin1Char(network.value("known").toBool() ? 'k' : 'u')
-            + QLatin1Char(network.value("public").toBool() ? 'p' : 's')
-            + QLatin1Char(network.value("working").toBool() ? 'w' : '-')
-            + QString::number(network.value("strength").toInt());
+        networks.push_back(value.toObject());
     }
 
     if (!pendingSsid_.isEmpty()) {
@@ -198,10 +180,6 @@ void NetworkPanel::setNetwork(const QJsonObject &data)
             connectTimeout_->stop();
         }
     }
-    if (signature == networkSignature_) {
-        return;
-    }
-    networkSignature_ = signature;
 
     std::ranges::sort(networks, [](const QJsonObject &a, const QJsonObject &b) {
         const bool aWorking = a.value("working").toBool();
@@ -216,6 +194,27 @@ void NetworkPanel::setNetwork(const QJsonObject &data)
         }
         return a.value("ssid").toString() < b.value("ssid").toString();
     });
+
+    QString signature = QString::number(enabled ? 1 : 0) + active.join(QLatin1Char(','));
+    for (const QJsonObject &network : networks) {
+        signature += QLatin1Char('|') + network.value("ssid").toString()
+            + QLatin1Char(network.value("known").toBool() ? 'k' : 'u')
+            + QLatin1Char(network.value("public").toBool() ? 'p' : 's')
+            + QLatin1Char(network.value("working").toBool() ? 'w' : '-')
+            + QString::number(network.value("strength").toInt());
+    }
+    if (signature == networkSignature_) {
+        return;
+    }
+    networkSignature_ = signature;
+
+    wifi_->setIcon(themedIcon(activeTextColor(this),
+                              16,
+                              enabled ? QStringList{QStringLiteral("network-wireless-signal-good"),
+                                                    QStringLiteral(
+                                                        "network-wireless-signal-good-symbolic")}
+                                      : QStringList{
+                                            QStringLiteral("network-wireless-disconnected-symbolic")}));
 
     const QSignalBlocker blocker(wifiList_);
     wifiList_->clear();
@@ -247,7 +246,8 @@ void NetworkPanel::showPassword(qint64 id, const QString &ssid)
     connectTimeout_->stop();
     passwordId_ = id;
     passwordSsid_ = ssid;
-    passwordLabel_->setText(tr("Password for %1:").arg(ssid).toHtmlEscaped());
+    // NOLINTNEXTLINE(custom-qt-kde-lint-qlabel-qmessagebox-unescaped-rich-text)
+    passwordLabel_->setText(tr("Password for %1:").arg(ssid));
     passwordEdit_->clear();
     passwordBox_->setVisible(true);
     window()->raise();
@@ -261,20 +261,15 @@ void NetworkPanel::showPassword(qint64 id, const QString &ssid)
 
 void NetworkPanel::showPasswordForConnect(const QString &ssid)
 {
-    pendingSsid_.clear();
-    connectTimeout_->stop();
-    passwordId_ = -1;
-    passwordSsid_ = ssid;
-    passwordLabel_->setText(tr("Password for %1:").arg(ssid).toHtmlEscaped());
-    passwordEdit_->clear();
-    passwordBox_->setVisible(true);
-    window()->raise();
-    window()->activateWindow();
-    passwordEdit_->setFocus(Qt::OtherFocusReason);
-    passwordEdit_->selectAll();
-    if (onResized) {
-        onResized();
+    showPassword(-1, ssid);
+}
+
+void NetworkPanel::hideEvent(QHideEvent *event)
+{
+    if (!passwordBox_->isHidden() || passwordId_ >= 0) {
+        cancelPassword();
     }
+    QWidget::hideEvent(event);
 }
 
 void NetworkPanel::showWifiMenu(const QPoint &position)
@@ -289,13 +284,14 @@ void NetworkPanel::showWifiMenu(const QPoint &position)
     const bool known = item->data(Qt::UserRole + 1).toBool();
     const bool open = item->data(Qt::UserRole + 2).toBool();
 
-    QMenu menu(this);
+    auto *menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
     if (working) {
-        menu.addAction(tr("Disconnect"), [ssid] {
+        menu->addAction(tr("Disconnect"), this, [ssid] {
             ashell_qt_disconnect_wifi(ssid.toUtf8().constData());
         });
     } else {
-        menu.addAction(tr("Connect"), [this, ssid, known, open] {
+        menu->addAction(tr("Connect"), this, [this, ssid, known, open] {
             if (!known && !open) {
                 showPasswordForConnect(ssid);
             } else {
@@ -304,11 +300,11 @@ void NetworkPanel::showWifiMenu(const QPoint &position)
         });
     }
     if (known) {
-        menu.addAction(tr("Forget"), [ssid] {
+        menu->addAction(tr("Forget"), this, [ssid] {
             ashell_qt_forget_wifi(ssid.toUtf8().constData());
         });
     }
-    menu.exec(wifiList_->viewport()->mapToGlobal(position));
+    menu->popup(wifiList_->viewport()->mapToGlobal(position));
 }
 
 void NetworkPanel::submitPassword()
@@ -324,6 +320,7 @@ void NetworkPanel::submitPassword()
         pendingSsid_ = ssid;
         connectTimeout_->start();
     }
+    passwordEdit_->clear();
     passwordId_ = -1;
     passwordSsid_.clear();
     passwordBox_->setVisible(false);
@@ -337,6 +334,7 @@ void NetworkPanel::cancelPassword()
     if (passwordId_ >= 0) {
         ashell_qt_reply_wifi_password(static_cast<unsigned long long>(passwordId_), nullptr, true);
     }
+    passwordEdit_->clear();
     pendingSsid_.clear();
     connectTimeout_->stop();
     passwordId_ = -1;
@@ -395,10 +393,7 @@ VpnPanel::VpnPanel(QWidget *parent)
     vpnGroup_->setVisible(false);
     layout->addWidget(vpnGroup_);
 
-    connect(vpnList_, &QListWidget::itemChanged, this, [this](QListWidgetItem *item) {
-        if (updating_) {
-            return;
-        }
+    connect(vpnList_, &QListWidget::itemChanged, this, [](QListWidgetItem *item) {
         ashell_qt_toggle_vpn(item->data(Qt::UserRole).toString().toUtf8().constData());
     });
 }
@@ -427,7 +422,6 @@ void VpnPanel::setNetwork(const QJsonObject &data)
     }
     signature_ = signature;
 
-    updating_ = true;
     const QSignalBlocker blocker(vpnList_);
     vpnList_->clear();
     for (const QJsonObject &vpn : vpns) {
@@ -444,5 +438,4 @@ void VpnPanel::setNetwork(const QJsonObject &data)
             item->setFont(font);
         }
     }
-    updating_ = false;
 }

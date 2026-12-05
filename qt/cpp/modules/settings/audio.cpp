@@ -9,6 +9,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -27,31 +28,26 @@ AudioPanel::AudioPanel(QWidget *parent)
 
     connect(sinkVolume_, &QSlider::valueChanged, this, [this](int value) {
         sinkValue_->setText(QStringLiteral("%1%").arg(value).toHtmlEscaped());
-        if (!updating_) {
-            ashell_qt_set_sink_volume(static_cast<unsigned int>(value));
-        }
+        ashell_qt_set_sink_volume(static_cast<unsigned int>(value));
     });
-    connect(sinkMute_, &QToolButton::toggled, this, [this](bool muted) {
-        if (!updating_) {
-            ashell_qt_set_sink_mute(muted);
-        }
+    connect(sinkMute_, &QToolButton::toggled, this, [](bool muted) {
+        ashell_qt_set_sink_mute(muted);
     });
     connect(sourceVolume_, &QSlider::valueChanged, this, [this](int value) {
         sourceValue_->setText(QStringLiteral("%1%").arg(value).toHtmlEscaped());
-        if (!updating_) {
-            ashell_qt_set_source_volume(static_cast<unsigned int>(value));
-        }
+        ashell_qt_set_source_volume(static_cast<unsigned int>(value));
     });
-    connect(sourceMute_, &QToolButton::toggled, this, [this](bool muted) {
-        if (!updating_) {
-            ashell_qt_set_source_mute(muted);
-        }
+    connect(sourceMute_, &QToolButton::toggled, this, [](bool muted) {
+        ashell_qt_set_source_mute(muted);
     });
 }
 
 void AudioPanel::setState(const AudioState &state)
 {
-    updating_ = true;
+    const QSignalBlocker blockSinkVolume(sinkVolume_);
+    const QSignalBlocker blockSinkMute(sinkMute_);
+    const QSignalBlocker blockSourceVolume(sourceVolume_);
+    const QSignalBlocker blockSourceMute(sourceMute_);
 
     sinkVolume_->setRange(0, state.maximum);
     sinkVolume_->setValue(state.volume);
@@ -64,8 +60,6 @@ void AudioPanel::setState(const AudioState &state)
     sourceValue_->setText(QStringLiteral("%1%").arg(state.sourceVolume).toHtmlEscaped());
     sourceMute_->setChecked(state.sourceMuted);
     updateSourceIcon(state.sourceMuted);
-
-    updating_ = false;
 }
 
 QGroupBox *AudioPanel::makeSection(const QString &title, QToolButton *&mute, QSlider *&slider,

@@ -6,6 +6,7 @@
 
 class QToolButton;
 
+QIcon tintIcon(const QIcon &source, int size, const QColor &color);
 QIcon themedIcon(const QColor &color, int size, const QStringList &names);
 void applyIcon(QToolButton *button, const QIcon &icon, const QString &title);
 QStringList batteryIconNames(int percent, bool charging);

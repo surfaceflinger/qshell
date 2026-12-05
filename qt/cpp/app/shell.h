@@ -3,6 +3,8 @@
 #include "app/bar.h"
 #include "app/osd.h"
 
+#include <QByteArray>
+#include <QMetaObject>
 #include <QString>
 
 #include <memory>
@@ -14,8 +16,9 @@ class QScreen;
 class Shell
 {
 public:
+    ~Shell();
     void start();
-    void handleEvent(const QString &json);
+    void handleEvent(const QByteArray &json);
     void setDnd(bool on);
 
 private:
@@ -29,6 +32,8 @@ private:
 
     std::vector<std::unique_ptr<Bar>> bars_;
     std::vector<std::unique_ptr<Osd>> osds_;
+    QMetaObject::Connection screenAddedConn_;
+    QMetaObject::Connection screenRemovedConn_;
     bool audioSeen_ = false;
     bool brightnessSeen_ = false;
     bool dnd_ = false;

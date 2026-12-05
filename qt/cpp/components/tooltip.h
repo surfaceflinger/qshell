@@ -8,6 +8,7 @@
 #include <QWidget>
 
 class QFrame;
+class QLabel;
 class QScreen;
 class QVBoxLayout;
 
@@ -26,9 +27,17 @@ public:
     void showRows(const QVector<TooltipRow> &rows, QWidget *anchor);
 
 private:
+    struct RowWidget
+    {
+        QWidget *line = nullptr;
+        QLabel *icon = nullptr;
+        QLabel *text = nullptr;
+    };
+
     QScreen *screen_ = nullptr;
     bool bottom_ = false;
     QFrame *frame_ = nullptr;
     QVBoxLayout *contentLayout_ = nullptr;
+    QVector<RowWidget> rowPool_;
     LayerShellQt::Window *layer_ = nullptr;
 };

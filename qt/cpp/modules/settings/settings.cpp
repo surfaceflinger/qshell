@@ -13,6 +13,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QScreen>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -78,21 +79,15 @@ Settings::Settings(QWidget *parent)
     brightness_ = new BrightnessPanel(this);
     layout->addWidget(brightness_);
 
-    connect(airplane_, &QToolButton::toggled, this, [this](bool on) {
-        if (!updating_) {
-            ashell_qt_set_airplane(on);
-        }
+    connect(airplane_, &QToolButton::toggled, this, [](bool on) {
+        ashell_qt_set_airplane(on);
     });
-    connect(idle_, &QToolButton::toggled, this, [this](bool on) {
-        if (!updating_) {
-            ashell_qt_set_idle_inhibitor(on);
-        }
+    connect(idle_, &QToolButton::toggled, this, [](bool on) {
+        ashell_qt_set_idle_inhibitor(on);
     });
     connect(powerProfile_, &QComboBox::currentIndexChanged, this, [this](int index) {
-        if (!updating_) {
-            ashell_qt_set_power_profile(
-                static_cast<unsigned char>(powerProfile_->itemData(index).toInt()));
-        }
+        ashell_qt_set_power_profile(
+            static_cast<unsigned char>(powerProfile_->itemData(index).toInt()));
     });
 
     onResized = [] { };
@@ -116,6 +111,11 @@ Settings::Settings(QWidget *parent)
     resizeTimer_->setSingleShot(true);
     resizeTimer_->setInterval(0);
     connect(resizeTimer_, &QTimer::timeout, this, [this] {
+        if (!isVisible()) {
+            return;
+        }
+        // Panels nest QGroupBox layouts whose cached sizeHint can lag behind
+        // a child visibility change on a 0 ms timer.
         for (QWidget *child : findChildren<QWidget *>()) {
             if (child->layout()) {
                 child->layout()->invalidate();
@@ -146,28 +146,24 @@ void Settings::setState(const AudioState &state)
 
 void Settings::setAirplane(const ToggleState &state)
 {
-    updating_ = true;
+    const QSignalBlocker blocker(airplane_);
     airplane_->setChecked(state.on);
     airplane_->setEnabled(state.enabled);
-    updating_ = false;
-
-    airplane_->setIcon(themedIcon(activeTextColor(this),
-                                  16,
-                                  {QStringLiteral("network-flightmode-on-symbolic"),
-                                   QStringLiteral("airplane-mode")}));
 }
 
 void Settings::setIdle(const ToggleState &state)
 {
-    updating_ = true;
-    idle_->setChecked(state.on);
-    idle_->setEnabled(state.enabled);
-    updating_ = false;
+    {
+        const QSignalBlocker blocker(idle_);
+        idle_->setChecked(state.on);
+        idle_->setEnabled(state.enabled);
+    }
 
     const QString name = state.on ? QStringLiteral("system-suspend-inhibited-symbolic")
                                   : QStringLiteral("system-suspend-uninhibited-symbolic");
-    idle_->setIcon(themedIcon(activeTextColor(this), 16, {name}));
-    idle_->setEnabled(state.enabled);
+    idle_->setIcon(themedIcon(activeTextColor(this),
+                              16,
+                              {name, QStringLiteral("preferences-desktop-screensaver")}));
 }
 
 void Settings::setPowerProfile(const QString &profile)
@@ -182,10 +178,9 @@ void Settings::setPowerProfile(const QString &profile)
         known = false;
     }
 
-    updating_ = true;
+    const QSignalBlocker blocker(powerProfile_);
     powerProfile_->setCurrentIndex(index);
     powerProfile_->setEnabled(known);
-    updating_ = false;
 }
 
 void Settings::setNetwork(const QJsonObject &data)
@@ -202,11 +197,6 @@ void Settings::setBluetooth(const QJsonObject &data)
 void Settings::showPassword(qint64 id, const QString &ssid)
 {
     network_->showPassword(id, ssid);
-}
-
-void Settings::showPasswordForConnect(const QString &ssid)
-{
-    network_->showPasswordForConnect(ssid);
 }
 
 void Settings::refreshSize()

@@ -21,7 +21,6 @@ public:
 private:
     void showBluetoothMenu(const QPoint &position);
 
-    bool updating_ = false;
     QGroupBox *group_ = nullptr;
     QToolButton *toggle_ = nullptr;
     QToolButton *scan_ = nullptr;

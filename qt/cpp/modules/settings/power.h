@@ -24,7 +24,6 @@ private:
     static QString statusLabel(const QString &status);
     void showBatteryMenu();
     void showPowerMenu();
-    bool confirmAction(const QString &title, const QString &text);
 
     QToolButton *batteryButton_ = nullptr;
     QToolButton *powerButton_ = nullptr;
