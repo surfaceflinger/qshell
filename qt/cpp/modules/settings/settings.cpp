@@ -10,8 +10,10 @@
 #include "theme.h"
 
 #include <QComboBox>
+#include <QFont>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QScreen>
 #include <QSignalBlocker>
 #include <QTimer>
@@ -39,6 +41,7 @@ Settings::Settings(QWidget *parent)
     airplane_->setIcon(themedIcon(activeTextColor(this),
                                   16,
                                   {QStringLiteral("network-flightmode-on-symbolic"),
+                                   QStringLiteral("airplane-mode-symbolic"),
                                    QStringLiteral("airplane-mode")}));
     idle_ = new QToolButton(this);
     idle_->setCheckable(true);
@@ -55,8 +58,13 @@ Settings::Settings(QWidget *parent)
     toggles->addStretch(1);
     layout->addLayout(toggles);
 
-    auto *power = new QGroupBox(tr("Power profile"), this);
-    auto *powerLayout = new QHBoxLayout(power);
+    auto *power = new QGroupBox(this);
+    auto *powerLayout = new QVBoxLayout(power);
+    auto *powerHeading = new QLabel(tr("Power profile"), power);
+    QFont powerFont = powerHeading->font();
+    powerFont.setBold(true);
+    powerHeading->setFont(powerFont);
+    powerLayout->addWidget(powerHeading);
     powerProfile_ = new QComboBox(power);
     powerProfile_->addItem(tr("Power saver"), 0);
     powerProfile_->addItem(tr("Balanced"), 1);

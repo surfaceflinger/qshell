@@ -36,7 +36,8 @@ BluetoothPanel::BluetoothPanel(QWidget *parent)
     toggle_->setText(tr("Bluetooth"));
     toggle_->setIcon(themedIcon(activeTextColor(this),
                                 16,
-                                {QStringLiteral("network-bluetooth-inactive-symbolic"),
+                                {QStringLiteral("network-bluetooth-inactive"),
+                                 QStringLiteral("network-bluetooth-inactive-symbolic"),
                                  QStringLiteral("network-bluetooth-symbolic"),
                                  QStringLiteral("bluetooth")}));
     toggle_->setToolTip(tr("Bluetooth"));
@@ -137,11 +138,11 @@ void BluetoothPanel::setBluetooth(const QJsonObject &data)
 
     toggle_->setIcon(themedIcon(activeTextColor(this),
                                 16,
-                                powered ? QStringList{QStringLiteral(
-                                                          "network-bluetooth-activated-symbolic"),
+                                powered ? QStringList{QStringLiteral("network-bluetooth"),
+                                                      QStringLiteral("network-bluetooth-activated-symbolic"),
                                                       QStringLiteral("network-bluetooth-symbolic")}
-                                        : QStringList{QStringLiteral(
-                                                          "network-bluetooth-inactive-symbolic"),
+                                        : QStringList{QStringLiteral("network-bluetooth-inactive"),
+                                                      QStringLiteral("network-bluetooth-inactive-symbolic"),
                                                       QStringLiteral("network-bluetooth-symbolic")}));
 
     const QSignalBlocker blocker(list_);

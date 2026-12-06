@@ -34,6 +34,20 @@
 namespace
 {
 
+QStringList notificationIconNames(bool dnd)
+{
+    return dnd ? QStringList{QStringLiteral("notifications-disabled-symbolic"),
+                             QStringLiteral("notifications-disabled"),
+                             QStringLiteral("preferences-desktop-notification-bell"),
+                             QStringLiteral("preferences-desktop-notification"),
+                             QStringLiteral("preferences-system-notifications-symbolic")}
+               : QStringList{QStringLiteral("notifications-enabled-symbolic"),
+                             QStringLiteral("notifications-enabled"),
+                             QStringLiteral("preferences-desktop-notification-bell"),
+                             QStringLiteral("preferences-desktop-notification"),
+                             QStringLiteral("preferences-system-notifications-symbolic")};
+}
+
 QIcon notificationIcon(const QJsonObject &item, const QColor &color, int size)
 {
     const QString path = item.value("icon").toString();
@@ -52,10 +66,7 @@ QIcon notificationIcon(const QJsonObject &item, const QColor &color, int size)
         }
     }
 
-    return themedIcon(color,
-                      size,
-                      {QStringLiteral("notifications-enabled-symbolic"),
-                       QStringLiteral("notifications-enabled")});
+    return themedIcon(color, size, notificationIconNames(false));
 }
 
 QString notificationSummary(const QJsonObject &item)
@@ -365,12 +376,7 @@ void Notifications::updateDndButton()
         const QSignalBlocker blocker(dndButton_);
         dndButton_->setChecked(dnd_);
     }
-    dndButton_->setIcon(themedIcon(activeTextColor(this),
-                                   16,
-                                   dnd_ ? QStringList{QStringLiteral("notifications-disabled-symbolic"),
-                                                      QStringLiteral("notifications-disabled")}
-                                        : QStringList{QStringLiteral("notifications-enabled-symbolic"),
-                                                      QStringLiteral("notifications-enabled")}));
+    dndButton_->setIcon(themedIcon(activeTextColor(this), 16, notificationIconNames(dnd_)));
     dndButton_->setToolTip(dnd_ ? tr("Disable do not disturb") : tr("Do not disturb"));
 }
 
@@ -546,11 +552,7 @@ void Notifications::rebuildPopup()
 void Notifications::updateIndicator()
 {
     const bool hasItems = !items_.isEmpty();
-    const QStringList names =
-        dnd_ ? QStringList{QStringLiteral("notifications-disabled-symbolic"),
-                           QStringLiteral("notifications-disabled")}
-             : QStringList{QStringLiteral("notifications-enabled-symbolic"),
-                           QStringLiteral("notifications-enabled")};
+    const QStringList names = notificationIconNames(dnd_);
     button_->setIcon(themedIcon(activeTextColor(this), 16, names));
     QString tooltip = tr("Notifications");
     if (dnd_) {

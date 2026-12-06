@@ -148,11 +148,15 @@ fn pixmap_to_icon(icons: Vec<dbus::Icon>) -> Option<TrayIcon> {
 }
 
 async fn current_icon_from_proxy(item_proxy: &StatusNotifierItemProxy<'_>) -> Option<TrayIcon> {
-    // The spec calls IconName the preferred source; IconPixmap is for when the
-    // host cannot resolve the name.
-    if let Some(name) = item_proxy.icon_name().await.ok()
-        && !name.is_empty()
-        && let Some(icon) = icon_from_name(&name, &icon_theme_path(item_proxy).await)
+    // Exact IconName match beats IconPixmap per spec, while IconPixmap beats
+    // fuzzy name matching so unknown names cannot shadow a valid pixmap.
+    let name = item_proxy
+        .icon_name()
+        .await
+        .ok()
+        .filter(|name| !name.is_empty());
+    if let Some(name) = name.as_deref()
+        && let Some(icon) = exact_icon_from_name(name, &icon_theme_path(item_proxy).await)
     {
         return Some(icon);
     }
@@ -161,15 +165,17 @@ async fn current_icon_from_proxy(item_proxy: &StatusNotifierItemProxy<'_>) -> Op
     {
         return Some(icon);
     }
-    None
+    name.as_deref()
+        .and_then(xdg_icons::get_icon_from_name)
+        .map(TrayIcon::File)
 }
 
 /// An absolute `IconName` path first, then the item's `IconThemePath`, then
-/// the icon theme.
-fn icon_from_name(name: &str, theme_path: &str) -> Option<TrayIcon> {
+/// an exact icon-theme match (no fuzzy or `.desktop` fallback).
+fn exact_icon_from_name(name: &str, theme_path: &str) -> Option<TrayIcon> {
     xdg_icons::get_icon_from_file(Path::new(name))
         .or_else(|| xdg_icons::get_icon_from_theme_path(theme_path, name))
-        .or_else(|| xdg_icons::get_icon_from_name(name))
+        .or_else(|| xdg_icons::theme_icon_path(name).map(IconFile::from_path))
         .map(TrayIcon::File)
 }
 
@@ -188,9 +194,13 @@ async fn current_attention_icon_from_proxy(
     }
     if let Some(name) = item_proxy.attention_icon_name().await.ok()
         && !name.is_empty()
-        && let Some(icon) = icon_from_name(&name, &icon_theme_path(item_proxy).await)
     {
-        return Some(icon);
+        let theme_path = icon_theme_path(item_proxy).await;
+        if let Some(icon) = exact_icon_from_name(&name, &theme_path)
+            .or_else(|| xdg_icons::get_icon_from_name(&name).map(TrayIcon::File))
+        {
+            return Some(icon);
+        }
     }
     None
 }

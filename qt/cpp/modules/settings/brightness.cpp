@@ -4,12 +4,14 @@
 #include "ffi.h"
 #include "theme.h"
 
+#include <QFont>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QToolButton>
+#include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
@@ -52,8 +54,14 @@ BrightnessPanel::BrightnessPanel(QWidget *parent)
     auto *layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
 
-    group_ = new QGroupBox(tr("Brightness"), this);
-    auto *groupLayout = new QHBoxLayout(group_);
+    group_ = new QGroupBox(this);
+    auto *groupLayout = new QVBoxLayout(group_);
+    auto *heading = new QLabel(tr("Brightness"), group_);
+    QFont headingFont = heading->font();
+    headingFont.setBold(true);
+    heading->setFont(headingFont);
+    groupLayout->addWidget(heading);
+    auto *row = new QHBoxLayout();
 
     icon_ = new QToolButton(group_);
     icon_->setAutoRaise(true);
@@ -74,9 +82,10 @@ BrightnessPanel::BrightnessPanel(QWidget *parent)
     value_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     value_->setMinimumWidth(fontMetrics().horizontalAdvance(QStringLiteral("150%")) + 8);
 
-    groupLayout->addWidget(icon_);
-    groupLayout->addWidget(slider_, 1);
-    groupLayout->addWidget(value_);
+    row->addWidget(icon_);
+    row->addWidget(slider_, 1);
+    row->addWidget(value_);
+    groupLayout->addLayout(row);
 
     layout->addWidget(group_);
     group_->setVisible(false);

@@ -394,9 +394,11 @@ void Bar::setBluetooth(const QJsonObject &data)
     const bool available = data.value("available").toBool();
     const bool powered = data.value("powered").toBool();
     setIndicator(bluetoothIndicator_,
-                 powered ? QStringList{QStringLiteral("network-bluetooth-activated-symbolic"),
+                 powered ? QStringList{QStringLiteral("network-bluetooth"),
+                                       QStringLiteral("network-bluetooth-activated-symbolic"),
                                        QStringLiteral("network-bluetooth-symbolic")}
-                         : QStringList{QStringLiteral("network-bluetooth-inactive-symbolic"),
+                         : QStringList{QStringLiteral("network-bluetooth-inactive"),
+                                       QStringLiteral("network-bluetooth-inactive-symbolic"),
                                        QStringLiteral("network-bluetooth-symbolic")},
                  powered ? tr("Bluetooth on") : tr("Bluetooth off"),
                  available && powered);

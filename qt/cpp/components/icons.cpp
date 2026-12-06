@@ -6,6 +6,7 @@
 #include <QGuiApplication>
 #include <QHash>
 #include <QImage>
+#include <QImageReader>
 #include <QPainter>
 #include <QPixmap>
 #include <QProcess>
@@ -91,14 +92,20 @@ QIcon themedIcon(const QColor &color, int size, const QStringList &names)
         return it.value();
     }
 
+    static const bool svgSupported = QImageReader::supportedImageFormats().contains("svg");
     QIcon result;
     for (const QString &name : names) {
+        const bool symbolic = name.endsWith(QStringLiteral("-symbolic"));
+        if (symbolic && !svgSupported) {
+            continue;
+        }
+
         const QIcon source = QIcon::fromTheme(name);
         if (source.isNull()) {
             continue;
         }
 
-        if (!name.endsWith(QStringLiteral("-symbolic"))) {
+        if (!symbolic) {
             if (source.pixmap(size, size).isNull()) {
                 continue;
             }
