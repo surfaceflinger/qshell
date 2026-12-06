@@ -1,5 +1,6 @@
 #include "theme.h"
 
+#include <QApplication>
 #include <QPalette>
 #include <QProxyStyle>
 #include <QStyleOption>
@@ -11,6 +12,8 @@
 #include <QStyleOptionMenuItem>
 #include <QStyleOptionProgressBar>
 #include <QStyleOptionSlider>
+#include <QStyleOptionTab>
+#include <QStyleOptionTabBarBase>
 #include <QStyleOptionToolButton>
 #include <QStyleOptionViewItem>
 #include <QWidget>
@@ -22,33 +25,26 @@ QColor activeTextColor(const QWidget *widget)
     return widget->palette().color(QPalette::Active, QPalette::WindowText);
 }
 
-void applyActivePalette(QWidget *widget)
-{
-    auto apply = [](QWidget *target) {
-        QPalette palette = target->palette();
-        for (int role = 0; role < QPalette::NColorRoles; ++role) {
-            const auto colorRole = static_cast<QPalette::ColorRole>(role);
-            palette.setColor(QPalette::Inactive,
-                             colorRole,
-                             palette.color(QPalette::Active, colorRole));
-        }
-        target->setPalette(palette);
-    };
-
-    apply(widget);
-    for (QWidget *child : widget->findChildren<QWidget *>()) {
-        apply(child);
-    }
-}
-
 namespace
 {
+
+QPalette withInactiveFromActive(QPalette palette)
+{
+    for (int role = 0; role < QPalette::NColorRoles; ++role) {
+        const auto colorRole = static_cast<QPalette::ColorRole>(role);
+        palette.setColor(QPalette::Inactive,
+                         colorRole,
+                         palette.color(QPalette::Active, colorRole));
+    }
+    return palette;
+}
 
 template<typename OptionT, typename Fn>
 void withActiveCopy(const QStyleOption *option, Fn &&fn)
 {
     OptionT copy(*static_cast<const OptionT *>(option));
     copy.state |= QStyle::State_Active;
+    copy.palette.setCurrentColorGroup(QPalette::Active);
     fn(&copy);
 }
 
@@ -93,6 +89,12 @@ void withActiveOption(const QStyleOption *option, Fn &&fn)
         break;
     case QStyleOption::SO_GroupBox:
         withActiveCopy<QStyleOptionGroupBox>(option, fn);
+        break;
+    case QStyleOption::SO_Tab:
+        withActiveCopy<QStyleOptionTab>(option, fn);
+        break;
+    case QStyleOption::SO_TabBarBase:
+        withActiveCopy<QStyleOptionTabBarBase>(option, fn);
         break;
     case QStyleOption::SO_Complex:
         withActiveCopy<QStyleOptionComplex>(option, fn);
@@ -144,12 +146,12 @@ public:
 
 } // namespace
 
-void applyActiveStyle(QWidget *widget)
+void applyActiveTheme(QApplication &app)
 {
-    if (dynamic_cast<ActiveStyle *>(widget->style())) {
-        return;
+    QApplication::setPalette(withInactiveFromActive(QApplication::palette()));
+    if (!dynamic_cast<ActiveStyle *>(QApplication::style())) {
+        auto *style = new ActiveStyle(QApplication::style()->name());
+        style->setParent(&app);
+        QApplication::setStyle(style);
     }
-    auto *style = new ActiveStyle(widget->style()->name());
-    style->setParent(widget);
-    widget->setStyle(style);
 }

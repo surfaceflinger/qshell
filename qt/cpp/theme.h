@@ -2,10 +2,10 @@
 
 #include <QColor>
 
+class QApplication;
 class QWidget;
 
 extern QColor warning_color;
 
 QColor activeTextColor(const QWidget *widget);
-void applyActivePalette(QWidget *widget);
-void applyActiveStyle(QWidget *widget);
+void applyActiveTheme(QApplication &app);

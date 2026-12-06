@@ -1,32 +1,41 @@
 #pragma once
 
-#include <QWidget>
-
+#include <QIcon>
+#include <QString>
+#include <QTabBar>
 #include <QVector>
 
-class QHBoxLayout;
 class QJsonArray;
 class QJsonObject;
+class QPaintEvent;
 class QScreen;
-class WorkspaceButton;
+class QWheelEvent;
 
-class Workspaces : public QWidget
+class Workspaces : public QTabBar
 {
 public:
-    explicit Workspaces(QScreen *screen, QWidget *parent = nullptr);
+    explicit Workspaces(QScreen *screen, bool bottom = false, QWidget *parent = nullptr);
 
     void setWorkspaces(const QJsonArray &items);
 
 protected:
+    [[nodiscard]] QSize tabSizeHint(int index) const override;
+    [[nodiscard]] QSize minimumTabSizeHint(int index) const override;
+    void paintEvent(QPaintEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
 
 private:
-    void addWorkspace(const QJsonObject &workspace);
-    void updateButton(WorkspaceButton *button, const QJsonObject &workspace);
+    struct TabState
+    {
+        QVector<QIcon> icons;
+        QString iconSignature;
+        bool urgent = false;
+    };
+
+    bool updateTabState(TabState &state, const QJsonObject &workspace);
 
     QScreen *screen_ = nullptr;
-    QHBoxLayout *layout_ = nullptr;
     QVector<qint64> workspaceIds_;
-    QVector<WorkspaceButton *> buttons_;
+    QVector<TabState> tabs_;
     int activeWorkspace_ = -1;
 };

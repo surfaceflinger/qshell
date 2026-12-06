@@ -46,20 +46,22 @@ Bar::Bar(QScreen *screen, bool bottom)
     root->setContentsMargins(8, 0, 0, 0);
     root->setSpacing(0);
     root->setColumnStretch(0, 1);
-    root->setColumnStretch(1, 1);
+    root->setColumnStretch(1, 0);
     root->setColumnStretch(2, 1);
 
     left_ = new QWidget(this);
+    left_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
     auto *leftLayout = new QHBoxLayout(left_);
     leftLayout->setContentsMargins(0, 0, 0, 0);
     leftLayout->setSpacing(0);
-    workspaces_ = new Workspaces(screen, left_);
-    leftLayout->addWidget(workspaces_, 1);
+    workspaces_ = new Workspaces(screen, bottom_, left_);
+    leftLayout->addWidget(workspaces_);
+    leftLayout->addStretch(1);
 
     clock_ = new Tempo(this);
 
     right_ = new QWidget(this);
-    right_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    right_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
     auto *rightLayout = new QHBoxLayout(right_);
     rightLayout->setContentsMargins(0, 0, 0, 0);
     rightLayout->setSpacing(0);
@@ -150,7 +152,7 @@ Bar::Bar(QScreen *screen, bool bottom)
     popupCloseTimer_->setInterval(150);
     connect(popupCloseTimer_, &QTimer::timeout, this, &Bar::syncPopupState);
 
-    root->addWidget(left_, 0, 0, Qt::AlignLeft | Qt::AlignVCenter);
+    root->addWidget(left_, 0, 0);
     root->addWidget(clock_, 0, 1, Qt::AlignCenter);
     root->addWidget(right_, 0, 2);
 
@@ -456,8 +458,6 @@ void Bar::openSettings()
     if (layer_) {
         layer_->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
     }
-    applyActivePalette(settings_);
-    applyActiveStyle(settings_);
     settings_->adjustSize();
     settings_->show();
     QApplication::setActiveWindow(settings_);
@@ -479,8 +479,6 @@ void Bar::openPopup(QWidget *popup, QWidget *anchor)
         layer_->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityOnDemand);
     }
 
-    applyActivePalette(popup);
-    applyActiveStyle(popup);
     popup->adjustSize();
     popup->show();
     QApplication::setActiveWindow(popup);

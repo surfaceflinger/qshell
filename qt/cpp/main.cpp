@@ -43,6 +43,7 @@ extern "C" int ashell_qt_run(int argc, char **argv)
     QApplication::setApplicationName("ashell");
     QApplication::setDesktopFileName("ashell");
     QApplication app(argc, argv);
+    applyActiveTheme(app);
     QIcon::setFallbackThemeName(QStringLiteral("Adwaita"));
 
     {

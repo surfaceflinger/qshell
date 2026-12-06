@@ -5,18 +5,15 @@
 #include "theme.h"
 
 #include <QFont>
-#include <QHBoxLayout>
-#include <QIcon>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
-#include <QLayoutItem>
 #include <QPainter>
 #include <QPixmap>
 #include <QScreen>
+#include <QSignalBlocker>
 #include <QStyle>
-#include <QStyleOptionToolButton>
-#include <QToolButton>
+#include <QStyleOptionTab>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -27,6 +24,17 @@ namespace
 constexpr int WORKSPACE_ICON_SIZE = 16;
 constexpr int TEXT_ICON_GAP = 5;
 constexpr int ICON_GAP = 3;
+constexpr int TAB_HPAD = 8;
+constexpr int MIN_TAB_WIDTH = 24;
+
+int iconsWidth(qsizetype count)
+{
+    if (count <= 0) {
+        return 0;
+    }
+    const int n = static_cast<int>(count);
+    return (n * WORKSPACE_ICON_SIZE) + ((n - 1) * ICON_GAP);
+}
 
 QIcon workspaceAppIcon(const QString &path, bool symbolic, const QColor &color)
 {
@@ -45,106 +53,21 @@ QIcon workspaceAppIcon(const QString &path, bool symbolic, const QColor &color)
 
 } // namespace
 
-class WorkspaceButton : public QToolButton
-{
-public:
-    explicit WorkspaceButton(QWidget *parent = nullptr)
-        : QToolButton(parent)
-    {
-    }
-
-    void setAppIcons(const QJsonArray &icons)
-    {
-        QString signature;
-        for (const auto &value : icons) {
-            const QJsonObject entry = value.toObject();
-            signature += entry.value("path").toString()
-                + QLatin1Char(entry.value("symbolic").toBool() ? 's' : 'n') + QLatin1Char('|');
-        }
-        if (signature == iconSignature_) {
-            return;
-        }
-        iconSignature_ = signature;
-
-        icons_.clear();
-        icons_.reserve(icons.size());
-        const QColor color = activeTextColor(this);
-        for (const auto &value : icons) {
-            const QJsonObject entry = value.toObject();
-            const QIcon icon =
-                workspaceAppIcon(entry.value("path").toString(), entry.value("symbolic").toBool(),
-                                 color);
-            if (!icon.isNull()) {
-                icons_.append(icon);
-            }
-        }
-        updateGeometry();
-        update();
-    }
-
-    [[nodiscard]] QSize sizeHint() const override
-    {
-        QSize hint = QToolButton::sizeHint();
-        if (icons_.isEmpty()) {
-            return hint;
-        }
-        const int count = static_cast<int>(icons_.size());
-        const int iconsWidth = (count * WORKSPACE_ICON_SIZE) + ((count - 1) * ICON_GAP);
-        hint.setWidth(hint.width() + TEXT_ICON_GAP + iconsWidth);
-        return hint;
-    }
-
-protected:
-    void paintEvent(QPaintEvent *event) override
-    {
-        if (icons_.isEmpty()) {
-            QToolButton::paintEvent(event);
-            return;
-        }
-
-        QPainter painter(this);
-        QStyleOptionToolButton option;
-        initStyleOption(&option);
-        option.text.clear();
-        option.icon = QIcon();
-        style()->drawComplexControl(QStyle::CC_ToolButton, &option, &painter, this);
-
-        const int textWidth = fontMetrics().horizontalAdvance(text());
-        const int count = static_cast<int>(icons_.size());
-        const int iconsWidth = (count * WORKSPACE_ICON_SIZE) + ((count - 1) * ICON_GAP);
-        const int totalWidth = textWidth + TEXT_ICON_GAP + iconsWidth;
-        qreal x = (width() - totalWidth) / 2.0;
-
-        painter.setFont(font());
-        painter.setPen(activeTextColor(this));
-        painter.drawText(QRectF(x, 0, textWidth + 2, height()), Qt::AlignVCenter | Qt::AlignLeft,
-                         text());
-        x += textWidth + TEXT_ICON_GAP;
-
-        for (const QIcon &icon : icons_) {
-            const QPixmap pixmap = icon.pixmap(WORKSPACE_ICON_SIZE, WORKSPACE_ICON_SIZE);
-            if (!pixmap.isNull()) {
-                const QSizeF logical = pixmap.deviceIndependentSize();
-                painter.drawPixmap(QPointF(x, (height() - logical.height()) / 2.0), pixmap);
-            }
-            x += WORKSPACE_ICON_SIZE + ICON_GAP;
-        }
-    }
-
-private:
-    QVector<QIcon> icons_;
-    QString iconSignature_;
-};
-
-Workspaces::Workspaces(QScreen *screen, QWidget *parent)
-    : QWidget(parent)
+Workspaces::Workspaces(QScreen *screen, bool bottom, QWidget *parent)
+    : QTabBar(parent)
     , screen_(screen)
 {
-    layout_ = new QHBoxLayout(this);
-    layout_->setContentsMargins(0, 0, 0, 0);
-    layout_->setSpacing(0);
-    layout_->addStretch(1);
+    setShape(bottom ? QTabBar::RoundedSouth : QTabBar::RoundedNorth);
+    setDrawBase(false);
+    setExpanding(false);
+    setFocusPolicy(Qt::NoFocus);
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+
+    connect(this, &QTabBar::tabBarClicked, this, [this](int index) {
+        if (index >= 0 && index < workspaceIds_.size()) {
+            ashell_qt_activate_workspace(static_cast<unsigned long long>(workspaceIds_.at(index)));
+        }
+    });
 }
 
 void Workspaces::setWorkspaces(const QJsonArray &items)
@@ -171,73 +94,186 @@ void Workspaces::setWorkspaces(const QJsonArray &items)
         filtered.append(workspace);
     }
 
+    const int prevActive = activeWorkspace_;
     activeWorkspace_ = -1;
-    if (nextIds == workspaceIds_ && buttons_.size() == filtered.size()) {
+    if (nextIds == workspaceIds_ && count() == filtered.size()) {
+        bool changed = false;
         for (qsizetype i = 0; i < filtered.size(); ++i) {
-            updateButton(buttons_[i], filtered[i]);
-            if (filtered[i].value("active").toBool()) {
-                activeWorkspace_ = static_cast<int>(i);
+            const int index = static_cast<int>(i);
+            const QString name = filtered[i].value("name").toString();
+            if (tabText(index) != name) {
+                setTabText(index, name);
             }
+            if (updateTabState(tabs_[i], filtered[i])) {
+                changed = true;
+            }
+            if (filtered[i].value("active").toBool()) {
+                activeWorkspace_ = index;
+            }
+        }
+        if (activeWorkspace_ >= 0 && currentIndex() != activeWorkspace_) {
+            const QSignalBlocker blocker(this);
+            setCurrentIndex(activeWorkspace_);
+        }
+        if (changed) {
+            // Force QTabBar to invalidate its cached tab rects after icon changes.
+            setExpanding(true);
+            setExpanding(false);
+            updateGeometry();
+        }
+        if (changed || prevActive != activeWorkspace_) {
+            update();
         }
         return;
     }
 
-    while (QLayoutItem *item = layout_->takeAt(0)) {
-        delete item->widget();
-        delete item;
-    }
-    workspaceIds_.clear();
-    buttons_.clear();
+    {
+        const QSignalBlocker blocker(this);
+        while (count() > 0) {
+            removeTab(0);
+        }
+        workspaceIds_.clear();
+        tabs_.clear();
 
-    for (const QJsonObject &workspace : filtered) {
-        addWorkspace(workspace);
+        for (const QJsonObject &workspace : filtered) {
+            TabState state;
+            updateTabState(state, workspace);
+            tabs_.append(state);
+            workspaceIds_.append(workspace.value("id").toInteger());
+            if (workspace.value("active").toBool()) {
+                activeWorkspace_ = static_cast<int>(workspaceIds_.size()) - 1;
+            }
+            addTab(workspace.value("name").toString());
+        }
+        if (activeWorkspace_ >= 0) {
+            setCurrentIndex(activeWorkspace_);
+        }
     }
-    layout_->addStretch(1);
+    updateGeometry();
+    update();
 }
 
-void Workspaces::updateButton(WorkspaceButton *button, const QJsonObject &workspace)
+bool Workspaces::updateTabState(TabState &state, const QJsonObject &workspace)
 {
-    button->setText(workspace.value("name").toString());
-    button->setChecked(workspace.value("active").toBool());
+    bool changed = false;
     const bool urgent = workspace.value("urgent").toBool();
-    QFont font = button->font();
-    if (font.underline() != urgent) {
-        font.setUnderline(urgent);
-        button->setFont(font);
+    if (state.urgent != urgent) {
+        state.urgent = urgent;
+        changed = true;
     }
-    button->setAppIcons(workspace.value("icons").toArray());
+
+    const QJsonArray icons = workspace.value("icons").toArray();
+    QString signature;
+    for (const auto &value : icons) {
+        const QJsonObject entry = value.toObject();
+        signature += entry.value("path").toString()
+            + QLatin1Char(entry.value("symbolic").toBool() ? 's' : 'n') + QLatin1Char('|');
+    }
+    if (signature != state.iconSignature) {
+        state.iconSignature = signature;
+        state.icons.clear();
+        state.icons.reserve(icons.size());
+        const QColor color = activeTextColor(this);
+        for (const auto &value : icons) {
+            const QJsonObject entry = value.toObject();
+            const QIcon icon =
+                workspaceAppIcon(entry.value("path").toString(), entry.value("symbolic").toBool(),
+                                 color);
+            if (!icon.isNull()) {
+                state.icons.append(icon);
+            }
+        }
+        changed = true;
+    }
+    return changed;
 }
 
-void Workspaces::addWorkspace(const QJsonObject &workspace)
+QSize Workspaces::tabSizeHint(int index) const
 {
-    auto *button = new WorkspaceButton(this);
-    button->setAutoRaise(true);
-    button->setCheckable(true);
-    button->setAutoExclusive(true);
-    button->setFocusPolicy(Qt::NoFocus);
-    button->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-    updateButton(button, workspace);
-
-    const auto id = workspace.value("id").toInteger();
-    connect(button, &QToolButton::clicked, button, [id] {
-        ashell_qt_activate_workspace(static_cast<unsigned long long>(id));
-    });
-
-    workspaceIds_.append(id);
-    buttons_.append(button);
-    if (workspace.value("active").toBool()) {
-        activeWorkspace_ = static_cast<int>(workspaceIds_.size()) - 1;
+    int width = fontMetrics().horizontalAdvance(tabText(index));
+    if (index >= 0 && index < tabs_.size() && !tabs_[index].icons.isEmpty()) {
+        width += TEXT_ICON_GAP + iconsWidth(tabs_[index].icons.size());
     }
+    width = (std::max)(MIN_TAB_WIDTH, width + (2 * TAB_HPAD));
+    const int tabHeight = height() > 0 ? height() : QTabBar::tabSizeHint(index).height();
+    return {width, tabHeight};
+}
 
-    layout_->addWidget(button);
+QSize Workspaces::minimumTabSizeHint(int index) const
+{
+    return tabSizeHint(index);
+}
+
+void Workspaces::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    const QColor textColor = activeTextColor(this);
+
+    auto paintTab = [&](int index) {
+        QStyleOptionTab option;
+        initStyleOption(&option, index);
+        if (!option.rect.isValid() || !rect().intersects(option.rect)) {
+            return;
+        }
+        option.state |= QStyle::State_Active;
+        option.palette.setCurrentColorGroup(QPalette::Active);
+        if (index == activeWorkspace_) {
+            option.state |= QStyle::State_Selected;
+        } else {
+            option.state &= ~QStyle::State_Selected;
+            if (activeWorkspace_ < 0) {
+                option.selectedPosition = QStyleOptionTab::NotAdjacent;
+            }
+        }
+        style()->drawControl(QStyle::CE_TabBarTabShape, &option, &painter, this);
+
+        const TabState *tab = (index >= 0 && index < tabs_.size()) ? &tabs_[index] : nullptr;
+        QFont tabFont = font();
+        tabFont.setUnderline(tab && tab->urgent);
+        painter.setFont(tabFont);
+        painter.setPen(textColor);
+
+        const QString label = tabText(index);
+        const int textWidth = QFontMetrics(tabFont).horizontalAdvance(label);
+        const bool hasIcons = tab && !tab->icons.isEmpty();
+        const int totalWidth =
+            hasIcons ? textWidth + TEXT_ICON_GAP + iconsWidth(tab->icons.size()) : textWidth;
+
+        const QRect rect = option.rect;
+        qreal x = rect.x() + ((rect.width() - totalWidth) / 2.0);
+        painter.drawText(QRectF(x, rect.y(), textWidth + 2, rect.height()),
+                         Qt::AlignVCenter | Qt::AlignLeft,
+                         label);
+        if (hasIcons) {
+            x += textWidth + TEXT_ICON_GAP;
+            for (const QIcon &icon : tab->icons) {
+                const QPixmap pixmap = icon.pixmap(WORKSPACE_ICON_SIZE, WORKSPACE_ICON_SIZE);
+                if (!pixmap.isNull()) {
+                    const QSizeF logical = pixmap.deviceIndependentSize();
+                    painter.drawPixmap(
+                        QPointF(x, rect.y() + ((rect.height() - logical.height()) / 2.0)), pixmap);
+                }
+                x += WORKSPACE_ICON_SIZE + ICON_GAP;
+            }
+        }
+    };
+
+    const int total = count();
+    for (int i = 0; i < total; ++i) {
+        if (i != activeWorkspace_) {
+            paintTab(i);
+        }
+    }
+    if (activeWorkspace_ >= 0 && activeWorkspace_ < total) {
+        paintTab(activeWorkspace_);
+    }
 }
 
 void Workspaces::wheelEvent(QWheelEvent *event)
 {
     const int delta = event->angleDelta().y();
-    if (!rect().contains(event->position().toPoint()) || workspaceIds_.isEmpty() || delta == 0) {
-        QWidget::wheelEvent(event);
+    if (tabAt(event->position().toPoint()) < 0 || workspaceIds_.isEmpty() || delta == 0) {
+        event->ignore();
         return;
     }
 
