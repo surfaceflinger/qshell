@@ -18,6 +18,7 @@ mod notifications;
 mod privacy;
 mod system;
 mod tray;
+mod weather;
 
 type EventFn = extern "C" fn(*const c_char);
 
@@ -46,6 +47,7 @@ pub extern "C" fn ashell_qt_core_start(cb: EventFn) {
     runtime().spawn(mpris::run(cb));
     runtime().spawn(notifications::run(cb));
     runtime().spawn(tray::run(cb));
+    runtime().spawn(weather::run(cb));
 }
 
 #[unsafe(no_mangle)]

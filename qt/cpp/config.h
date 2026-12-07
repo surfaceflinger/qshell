@@ -17,6 +17,8 @@ struct AppConfig
     bool media_menu_visualizer = false;
     int media_visualizer_framerate = 30;
     bool notifications_grouped = false;
+    QString tempo_weather_indicator;
+    bool tempo_has_weather = false;
 };
 
 extern AppConfig config;

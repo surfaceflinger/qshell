@@ -13,6 +13,22 @@ struct File {
     notifications: Notifications,
     #[serde(default)]
     settings: Settings,
+    #[serde(default)]
+    tempo: Tempo,
+}
+
+#[derive(Deserialize, Default)]
+struct Tempo {
+    weather_location: Option<TempoLocation>,
+    weather_indicator: Option<String>,
+    wind_speed_unit: Option<String>,
+}
+
+#[derive(Deserialize, Clone)]
+pub enum TempoLocation {
+    Current,
+    City(String),
+    Coordinates(f32, f32),
 }
 
 #[derive(Deserialize, Default)]
@@ -67,6 +83,9 @@ pub struct Config {
     pub media_menu_visualizer: bool,
     pub media_visualizer_framerate: u32,
     pub notifications_grouped: bool,
+    pub tempo_weather_location: Option<TempoLocation>,
+    pub tempo_weather_indicator: String,
+    pub tempo_wind_speed_unit: Option<String>,
 }
 
 static CONFIG: OnceLock<Config> = OnceLock::new();
@@ -116,6 +135,12 @@ fn load() -> Config {
             .unwrap_or(30)
             .clamp(1, 144),
         notifications_grouped: file.notifications.grouped,
+        tempo_weather_location: file.tempo.weather_location,
+        tempo_weather_indicator: file
+            .tempo
+            .weather_indicator
+            .unwrap_or_else(|| "IconAndTemperature".into()),
+        tempo_wind_speed_unit: file.tempo.wind_speed_unit,
     }
 }
 
@@ -147,6 +172,8 @@ pub fn json() -> &'static CString {
             "media_menu_visualizer": config.media_menu_visualizer,
             "media_visualizer_framerate": config.media_visualizer_framerate,
             "notifications_grouped": config.notifications_grouped,
+            "tempo_weather_indicator": config.tempo_weather_indicator,
+            "tempo_has_weather": config.tempo_weather_location.is_some(),
         });
         CString::new(json.to_string()).unwrap_or_default()
     })

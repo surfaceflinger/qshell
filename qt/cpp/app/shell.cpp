@@ -112,6 +112,10 @@ void Shell::handleEvent(const QByteArray &json)
         for (const auto &bar : bars_) {
             bar->setTray(items);
         }
+    } else if (type == "weather") {
+        for (const auto &bar : bars_) {
+            bar->setWeather(event);
+        }
     } else if (type == "brightness") {
         const int value = event.value("value").toInt();
         const int maximum = event.value("max").toInt(100);

@@ -29,6 +29,9 @@ The file is read once at startup. Hot reload is not implemented yet.
 | `media_player.menu_visualizer` | Render a `cava` audio visualizer behind the media popup when playing. |
 | `media_player.visualizer_framerate` | CAVA framerate (1 to 144, default 30). |
 | `notifications.grouped` | Group notifications by app name in the notifications menu. |
+| `tempo.weather_location` | Location for Open-Meteo weather (`"Current"`, `{ City = "..." }`, or `{ Coordinates = [lat, lon] }`). |
+| `tempo.weather_indicator` | Bar weather display (`"None"`, `"Icon"`, or `"IconAndTemperature"`). |
+| `tempo.wind_speed_unit` | Wind speed unit override (`"Kmh"`, `"Mph"`, or `"Ms"`). |
 
 ## Not applied yet
 
@@ -44,7 +47,7 @@ These are not read from config yet:
 - `tray.*`
 - `notifications.*` (except `grouped`)
 - `workspaces.*`
-- `tempo.*`
+- `tempo.*` (except `weather_location`, `weather_indicator`, and `wind_speed_unit`)
 - `osd.*`
 - `animations.*`
 - appearance colors and per-module font sizes beyond success/warning

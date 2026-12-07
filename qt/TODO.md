@@ -23,9 +23,8 @@ complete parity, where ashell exposes them.
 
 ### Tempo
 
-- [ ] Calendar popup when the clock is clicked.
-
-Weather is not required for this config (`weather_indicator = "None"`). Added by user: THIS IS FALSE. Weather indicator means that there's a symbol for weather on bar on some side of clock. Weather inside of Tempo is a separate thing.
+- [x] Calendar popup when the clock is clicked.
+- [x] Weather inside the Tempo popup (current conditions, hourly forecast, 7-day forecast) and optional bar indicator (`weather_indicator`).
 
 ### Indicators and OSD
 
@@ -56,7 +55,7 @@ Everything above, plus the modules and options not used by this config.
 - [ ] Updates.
 - [ ] Minimap.
 - [ ] Custom modules.
-- [ ] Weather in Tempo (current conditions, forecast, indicator).
+- [x] Weather in Tempo (current conditions, forecast, indicator).
 
 ### Settings depth
 

@@ -22,7 +22,9 @@ ashell-services = { path = "../crates/ashell-services", default-features = false
   "privacy",
   "tray",
   "upower",
+  "weather",
 ] }
+chrono = { workspace = true, features = ["clock"] }
 futures = "0.3"
 log = "0.4"
 niri-ipc = "26.4"

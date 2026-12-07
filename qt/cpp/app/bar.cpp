@@ -59,6 +59,9 @@ Bar::Bar(QScreen *screen, bool bottom)
     leftLayout->addStretch(1);
 
     clock_ = new Tempo(this);
+    clock_->onOpenPopup = [this](QWidget *popup, QWidget *anchor) {
+        openPopup(popup, anchor);
+    };
 
     right_ = new QWidget(this);
     right_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
@@ -438,6 +441,13 @@ void Bar::setTray(const QJsonArray &items)
     }
 }
 
+void Bar::setWeather(const QJsonObject &data)
+{
+    if (clock_) {
+        clock_->setWeather(data);
+    }
+}
+
 void Bar::setNotifications(const QJsonArray &items)
 {
     notifications_->setData(items);
@@ -499,6 +509,16 @@ void Bar::openPopup(QWidget *popup, QWidget *anchor)
 
 void Bar::placePopup(QWidget *popup, QWidget *anchor)
 {
+    if (clock_ && (anchor == clock_ || clock_->isAncestorOf(anchor))) {
+        const QPoint center = anchor->mapToGlobal(
+            QPoint(anchor->width() / 2, bottom_ ? 0 : anchor->height()));
+        const QRect bounds = screen_->geometry();
+        const int minX = bounds.left() + 8;
+        const int maxX = (std::max)(minX, bounds.left() + bounds.width() - popup->width() - 8);
+        const int x = std::clamp(center.x() - (popup->width() / 2), minX, maxX);
+        popup->move(x, bottom_ ? center.y() - popup->height() : center.y());
+        return;
+    }
     const QPoint point = anchor->mapToGlobal(
         bottom_ ? QPoint(0, 0) : QPoint(anchor->width(), anchor->height()));
     popup->move(point.x() - popup->width() - 8,

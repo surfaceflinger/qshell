@@ -52,6 +52,7 @@ public:
     void setMedia(const QJsonObject &player);
     void setNotifications(const QJsonArray &items);
     void setTray(const QJsonArray &items);
+    void setWeather(const QJsonObject &data);
     void setPrivacy(const QJsonObject &data);
     void setDnd(bool on);
     void setBrightness(int value, int maximum, bool ddc);

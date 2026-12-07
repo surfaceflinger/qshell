@@ -66,6 +66,11 @@ extern "C" int ashell_qt_run(int argc, char **argv)
             config.media_visualizer_framerate =
                 object.value("media_visualizer_framerate").toInt(30);
             config.notifications_grouped = object.value("notifications_grouped").toBool();
+            const QString weatherIndicator = object.value("tempo_weather_indicator").toString();
+            config.tempo_weather_indicator = weatherIndicator.isEmpty()
+                ? QStringLiteral("IconAndTemperature")
+                : weatherIndicator;
+            config.tempo_has_weather = object.value("tempo_has_weather").toBool();
         }
     }
 
