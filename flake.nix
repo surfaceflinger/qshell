@@ -2,7 +2,7 @@
   description = "Qt status bar for Wayland compositors";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable-small";
     rust-overlay = {
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -81,6 +81,7 @@
             ];
 
             buildInputs = [
+              pkgs.aws-lc
               qt.qtbase
               qt.qtsvg
               layerShell
