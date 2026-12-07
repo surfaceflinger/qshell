@@ -3,6 +3,9 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QSet>
+#include <QString>
+#include <QVector>
 #include <QWidget>
 
 #include <functional>
@@ -28,9 +31,14 @@ public:
 private:
     void showPopup();
     void rebuildPopup();
+    QWidget *buildStandaloneCard(const QJsonObject &item, QWidget *parent);
+    QWidget *buildGroupCard(const QString &appName, const QVector<QJsonObject> &group,
+                            QWidget *parent);
+    QWidget *buildGroupEntry(const QJsonObject &item, QWidget *parent);
     void updateIndicator();
     void updateDndButton();
     void dismissAll();
+    void dismissApp(const QString &appName);
     void invoke(const QJsonObject &item, const QString &action);
     void dismiss(const QJsonObject &item);
 
@@ -42,6 +50,7 @@ private:
     QVBoxLayout *listLayout_ = nullptr;
     QJsonArray items_;
     QHash<quint32, quint64> knownIds_;
+    QSet<QString> expandedGroups_;
     bool first_ = true;
     bool dnd_ = false;
     NotificationToasts *toasts_ = nullptr;

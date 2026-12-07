@@ -26,6 +26,9 @@ The file is read once at startup. Hot reload is not implemented yet.
 | `settings.vpn_more_cmd` | Command for the VPN "More" button. |
 | `settings.bluetooth_more_cmd` | Command for the Bluetooth "More" button. |
 | `settings.audio_sinks_more_cmd` | Command for the output "More" button. |
+| `media_player.menu_visualizer` | Render a `cava` audio visualizer behind the media popup when playing. |
+| `media_player.visualizer_framerate` | CAVA framerate (1 to 144, default 30). |
+| `notifications.grouped` | Group notifications by app name in the notifications menu. |
 
 ## Not applied yet
 
@@ -37,9 +40,9 @@ These are not read from config yet:
 - `settings.battery_format`, `peripheral_battery_format`, indicator formats
 - `settings.peripheral_indicators`
 - `settings.battery_hide_when_full`, `battery_health`
-- `media_player.*`
+- `media_player.*` (except `menu_visualizer` and `visualizer_framerate`)
 - `tray.*`
-- `notifications.*`
+- `notifications.*` (except `grouped`)
 - `workspaces.*`
 - `tempo.*`
 - `osd.*`

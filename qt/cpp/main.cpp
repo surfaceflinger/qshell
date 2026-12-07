@@ -62,6 +62,10 @@ extern "C" int ashell_qt_run(int argc, char **argv)
             config.vpn_more_cmd = object.value("vpn_more_cmd").toString();
             config.bluetooth_more_cmd = object.value("bluetooth_more_cmd").toString();
             config.audio_sinks_more_cmd = object.value("audio_sinks_more_cmd").toString();
+            config.media_menu_visualizer = object.value("media_menu_visualizer").toBool();
+            config.media_visualizer_framerate =
+                object.value("media_visualizer_framerate").toInt(30);
+            config.notifications_grouped = object.value("notifications_grouped").toBool();
         }
     }
 

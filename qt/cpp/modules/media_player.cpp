@@ -2,11 +2,14 @@
 
 #include "components/icons.h"
 #include "components/indicator_button.h"
+#include "config.h"
 #include "ffi.h"
 #include "theme.h"
 
 #include <QBuffer>
 #include <QByteArray>
+#include <QDir>
+#include <QEvent>
 #include <QFont>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -20,15 +23,18 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
+#include <QProcess>
 #include <QProgressBar>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSslError>
+#include <QTemporaryFile>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace
@@ -37,6 +43,10 @@ namespace
 constexpr qint64 MAX_ARTWORK_BYTES = 8LL * 1024 * 1024;
 constexpr int MAX_ARTWORK_DIMENSION = 4096;
 constexpr int ARTWORK_SIZE = 512;
+constexpr int VISUALIZER_BAR_COUNT = 32;
+constexpr qreal VISUALIZER_BAR_MIN_WIDTH = 2.0;
+constexpr qreal VISUALIZER_BG_BAR_MAX_WIDTH = 8.0;
+constexpr qreal VISUALIZER_BAR_GAP = 2.0;
 
 QPixmap decodeArtwork(const QByteArray &data)
 {
@@ -101,6 +111,80 @@ QPixmap roundedArtwork(const QPixmap &source, int size, const QColor &highlight,
 
 } // namespace
 
+class VisualizerFrame : public QFrame
+{
+public:
+    explicit VisualizerFrame(QWidget *parent = nullptr)
+        : QFrame(parent)
+    {
+    }
+
+    void setBars(QVector<float> bars)
+    {
+        bars_ = std::move(bars);
+        update();
+    }
+
+    void clearBars()
+    {
+        if (bars_.isEmpty()) {
+            return;
+        }
+        bars_.clear();
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        QFrame::paintEvent(event);
+        if (bars_.isEmpty() || width() <= 0 || height() <= 0) {
+            return;
+        }
+
+        QPainter painter(this);
+        const qreal w = width();
+        const qreal h = height();
+        const int src = static_cast<int>(bars_.size());
+        const int n = std::clamp(
+            static_cast<int>(std::ceil((w + VISUALIZER_BAR_GAP)
+                                       / (VISUALIZER_BG_BAR_MAX_WIDTH + VISUALIZER_BAR_GAP))),
+            1,
+            src);
+        const qreal barWidth = (std::max)(VISUALIZER_BAR_MIN_WIDTH,
+                                          (w - (static_cast<qreal>(n - 1) * VISUALIZER_BAR_GAP)) / static_cast<qreal>(n));
+        const qreal step = barWidth + VISUALIZER_BAR_GAP;
+
+        QColor low = palette().color(QPalette::Active, QPalette::Highlight);
+        QColor mid = warning_color.isValid() ? warning_color : low.lighter(115);
+        QColor high = warning_color.isValid() ? warning_color.darker(115) : low.lighter(135);
+        constexpr int alpha = 32;
+        low.setAlpha(alpha);
+        mid.setAlpha(alpha);
+        high.setAlpha(alpha);
+
+        QLinearGradient gradient(0, 0, 0, h);
+        gradient.setColorAt(0.0, high);
+        gradient.setColorAt(0.5, mid);
+        gradient.setColorAt(1.0, low);
+
+        for (int i = 0; i < n; ++i) {
+            const int idx = (std::min)((i * src) / n, src - 1);
+            const qreal value = std::clamp(static_cast<qreal>(bars_[idx]), 0.0, 1.0);
+            const qreal barHeight = value * h;
+            if (barHeight <= 0.0) {
+                continue;
+            }
+            const qreal x = static_cast<qreal>(i) * step;
+            const qreal y = h - barHeight;
+            painter.fillRect(QRectF(x, y, barWidth, barHeight), gradient);
+        }
+    }
+
+private:
+    QVector<float> bars_;
+};
+
 MediaPlayer::MediaPlayer(QWidget *parent)
     : QWidget(parent)
 {
@@ -113,8 +197,8 @@ MediaPlayer::MediaPlayer(QWidget *parent)
     button_->setToolButtonStyle(Qt::ToolButtonIconOnly);
     button_->setIcon(themedIcon(activeTextColor(this),
                                 16,
-                                {QStringLiteral("audio-x-generic-symbolic"),
-                                 QStringLiteral("audio-x-generic"),
+                                {QStringLiteral("audio-x-generic"),
+                                 QStringLiteral("audio-x-generic-symbolic"),
                                  QStringLiteral("media-playback-start")}));
     button_->setVisible(false);
     layout->addWidget(button_);
@@ -122,15 +206,33 @@ MediaPlayer::MediaPlayer(QWidget *parent)
     connect(button_, &QToolButton::clicked, this, &MediaPlayer::showPopup);
 }
 
+MediaPlayer::~MediaPlayer()
+{
+    if (cava_) {
+        cava_->disconnect(this);
+    }
+    stopVisualizer();
+}
+
+bool MediaPlayer::eventFilter(QObject *object, QEvent *event)
+{
+    if (object == popup_ && event->type() == QEvent::Hide) {
+        syncVisualizer();
+    }
+    return QWidget::eventFilter(object, event);
+}
+
 void MediaPlayer::setData(const QJsonObject &player)
 {
     data_ = player;
     service_ = player.value("service").toString();
     if (service_.isEmpty()) {
+        status_.clear();
         button_->setVisible(false);
         if (popup_) {
             popup_->hide();
         }
+        syncVisualizer();
         return;
     }
 
@@ -152,23 +254,27 @@ void MediaPlayer::setData(const QJsonObject &player)
     loadArtwork(player.value("art_url").toString());
 
     updatePopup();
+    syncVisualizer();
 }
 
 void MediaPlayer::showPopup()
 {
     if (popup_ && popup_->isVisible()) {
         popup_->hide();
+        syncVisualizer();
         return;
     }
 
     if (!popup_) {
         popup_ = new QWidget(this, Qt::Popup);
         popup_->setAutoFillBackground(true);
+        popup_->installEventFilter(this);
 
         auto *outer = new QVBoxLayout(popup_);
         outer->setContentsMargins(0, 0, 0, 0);
 
-        auto *frame = new QFrame(popup_);
+        frame_ = new VisualizerFrame(popup_);
+        auto *frame = frame_;
         frame->setFrameShape(QFrame::NoFrame);
         outer->addWidget(frame);
 
@@ -296,6 +402,7 @@ void MediaPlayer::showPopup()
             status_ = status_ == QLatin1String("playing") ? QStringLiteral("paused")
                                                           : QStringLiteral("playing");
             updatePopup();
+            syncVisualizer();
             ashell_qt_media_play_pause(service_.toUtf8().constData());
         });
         connect(volume_, &QSlider::valueChanged, this, [this](int value) {
@@ -314,6 +421,7 @@ void MediaPlayer::showPopup()
         onOpenPopup(popup_, button_);
     }
     updatePopup();
+    syncVisualizer();
 }
 
 void MediaPlayer::updatePopup()
@@ -382,6 +490,132 @@ void MediaPlayer::updatePopup()
         volume_->setValue(volume);
     }
     volumeValue_->setText(QStringLiteral("%1%").arg(volume).toHtmlEscaped());
+}
+
+void MediaPlayer::syncVisualizer()
+{
+    const bool want = config.media_menu_visualizer && popup_ && popup_->isVisible()
+        && status_ == QLatin1String("playing");
+    if (want) {
+        startVisualizer();
+    } else {
+        stopVisualizer();
+    }
+}
+
+void MediaPlayer::startVisualizer()
+{
+    if (cava_ && cava_->state() != QProcess::NotRunning) {
+        return;
+    }
+
+    const int framerate = std::clamp(config.media_visualizer_framerate, 1, 144);
+    auto tempConfig =
+        std::make_unique<QTemporaryFile>(QDir::tempPath() + QStringLiteral("/ashell_cava_XXXXXX.cfg"));
+    if (!tempConfig->open()) {
+        return;
+    }
+
+    const QByteArray body =
+        QStringLiteral("[general]\nbars = %1\nframerate = %2\n\n"
+                       "[output]\nmethod = raw\nraw_target = /dev/stdout\n"
+                       "data_format = ascii\nascii_max_range = 1000\n\n"
+                       "[smoothing]\nmonstercat = 1\n")
+            .arg(VISUALIZER_BAR_COUNT)
+            .arg(framerate)
+            .toUtf8();
+    if (tempConfig->write(body) != body.size() || !tempConfig->flush()) {
+        return;
+    }
+    cavaConfig_ = std::move(tempConfig);
+
+    if (!cava_) {
+        cava_ = new QProcess(this);
+        connect(cava_, &QProcess::readyReadStandardOutput, this,
+                &MediaPlayer::readVisualizerOutput);
+        connect(cava_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
+            stopVisualizer();
+        });
+        connect(cava_, &QProcess::finished, this, [this](int, QProcess::ExitStatus) {
+            cavaBuffer_.clear();
+            lastVisualizerFrame_.clear();
+            if (frame_) {
+                frame_->clearBars();
+            }
+        });
+    }
+
+    cavaBuffer_.clear();
+    lastVisualizerFrame_.clear();
+    cava_->start(QStringLiteral("cava"), {QStringLiteral("-p"), cavaConfig_->fileName()});
+}
+
+void MediaPlayer::stopVisualizer()
+{
+    if (cava_ && cava_->state() != QProcess::NotRunning) {
+        cava_->terminate();
+        if (!cava_->waitForFinished(150)) {
+            cava_->kill();
+            cava_->waitForFinished(150);
+        }
+    }
+    cavaConfig_ = nullptr;
+    cavaBuffer_.clear();
+    lastVisualizerFrame_.clear();
+    if (frame_) {
+        frame_->clearBars();
+    }
+}
+
+void MediaPlayer::readVisualizerOutput()
+{
+    if (!cava_ || !frame_) {
+        return;
+    }
+
+    cavaBuffer_.append(cava_->readAllStandardOutput());
+    const qsizetype lastNewline = cavaBuffer_.lastIndexOf('\n');
+    if (lastNewline < 0) {
+        if (cavaBuffer_.size() > static_cast<qsizetype>(64) * 1024) {
+            cavaBuffer_.clear();
+        }
+        return;
+    }
+
+    const qsizetype prevNewline =
+        lastNewline > 0 ? cavaBuffer_.lastIndexOf('\n', lastNewline - 1) : -1;
+    const QByteArray line =
+        cavaBuffer_.mid(prevNewline + 1, lastNewline - (prevNewline + 1)).trimmed();
+    cavaBuffer_.remove(0, lastNewline + 1);
+
+    if (line.isEmpty()) {
+        return;
+    }
+
+    QVector<float> bars;
+    QVector<quint8> quantized;
+    bars.reserve(VISUALIZER_BAR_COUNT);
+    quantized.reserve(VISUALIZER_BAR_COUNT);
+
+    for (const QByteArray &part : line.split(';')) {
+        if (part.isEmpty()) {
+            continue;
+        }
+        bool ok = false;
+        const int raw = part.trimmed().toInt(&ok);
+        if (!ok) {
+            continue;
+        }
+        const float value = std::clamp(static_cast<float>(raw) / 1000.0F, 0.0F, 1.0F);
+        bars.append(value);
+        quantized.append(static_cast<quint8>(value * 255.0F));
+    }
+
+    if (bars.isEmpty() || quantized == lastVisualizerFrame_) {
+        return;
+    }
+    lastVisualizerFrame_ = std::move(quantized);
+    frame_->setBars(std::move(bars));
 }
 
 void MediaPlayer::loadArtwork(const QString &url)

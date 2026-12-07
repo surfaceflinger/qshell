@@ -120,8 +120,8 @@ Bar::Bar(QScreen *screen, bool bottom)
     applyIcon(settingsButton_,
               themedIcon(activeTextColor(this),
                          22,
-                         {QStringLiteral("open-menu-symbolic"),
-                          QStringLiteral("application-menu"),
+                         {QStringLiteral("application-menu"),
+                          QStringLiteral("open-menu-symbolic"),
                           QStringLiteral("go-down"),
                           QStringLiteral("arrow-down")}),
               tr("Quick settings"));
@@ -242,7 +242,8 @@ void Bar::setIdle(const ToggleState &state)
     }
 
     setIndicator(idleIndicator_,
-                 {QStringLiteral("system-suspend-inhibited-symbolic")},
+                 {QStringLiteral("preferences-desktop-screensaver"),
+                  QStringLiteral("system-suspend-inhibited-symbolic")},
                  tr("Idle inhibitor on"),
                  state.on);
 
@@ -325,13 +326,19 @@ void Bar::setPower(const QString &profile)
         settings_->setPowerProfile(profile);
     }
 
-    QStringList names = {QStringLiteral("power-profile-balanced-symbolic")};
+    QStringList names = {QStringLiteral("battery-profile-balanced"),
+                         QStringLiteral("battery-profile-balanced-symbolic"),
+                         QStringLiteral("power-profile-balanced-symbolic")};
     QString label = tr("Balanced");
     if (profile == QStringLiteral("power-saver")) {
-        names = {QStringLiteral("power-profile-power-saver-symbolic")};
+        names = {QStringLiteral("battery-profile-powersave"),
+                 QStringLiteral("battery-profile-powersave-symbolic"),
+                 QStringLiteral("power-profile-power-saver-symbolic")};
         label = tr("Power saver");
     } else if (profile == QStringLiteral("performance")) {
-        names = {QStringLiteral("power-profile-performance-symbolic")};
+        names = {QStringLiteral("battery-profile-performance"),
+                 QStringLiteral("battery-profile-performance-symbolic"),
+                 QStringLiteral("power-profile-performance-symbolic")};
         label = tr("Performance");
     }
     setIndicator(powerProfileIndicator_,

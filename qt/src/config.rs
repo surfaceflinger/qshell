@@ -8,7 +8,24 @@ struct File {
     #[serde(default)]
     appearance: Appearance,
     #[serde(default)]
+    media_player: MediaPlayer,
+    #[serde(default)]
+    notifications: Notifications,
+    #[serde(default)]
     settings: Settings,
+}
+
+#[derive(Deserialize, Default)]
+struct MediaPlayer {
+    #[serde(default)]
+    menu_visualizer: bool,
+    visualizer_framerate: Option<u32>,
+}
+
+#[derive(Deserialize, Default)]
+struct Notifications {
+    #[serde(default)]
+    grouped: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -47,6 +64,9 @@ pub struct Config {
     pub vpn_more_cmd: Option<String>,
     pub bluetooth_more_cmd: Option<String>,
     pub audio_sinks_more_cmd: Option<String>,
+    pub media_menu_visualizer: bool,
+    pub media_visualizer_framerate: u32,
+    pub notifications_grouped: bool,
 }
 
 static CONFIG: OnceLock<Config> = OnceLock::new();
@@ -89,6 +109,13 @@ fn load() -> Config {
         vpn_more_cmd: file.settings.vpn_more_cmd,
         bluetooth_more_cmd: file.settings.bluetooth_more_cmd,
         audio_sinks_more_cmd: file.settings.audio_sinks_more_cmd,
+        media_menu_visualizer: file.media_player.menu_visualizer,
+        media_visualizer_framerate: file
+            .media_player
+            .visualizer_framerate
+            .unwrap_or(30)
+            .clamp(1, 144),
+        notifications_grouped: file.notifications.grouped,
     }
 }
 
@@ -117,6 +144,9 @@ pub fn json() -> &'static CString {
             "vpn_more_cmd": config.vpn_more_cmd,
             "bluetooth_more_cmd": config.bluetooth_more_cmd,
             "audio_sinks_more_cmd": config.audio_sinks_more_cmd,
+            "media_menu_visualizer": config.media_menu_visualizer,
+            "media_visualizer_framerate": config.media_visualizer_framerate,
+            "notifications_grouped": config.notifications_grouped,
         });
         CString::new(json.to_string()).unwrap_or_default()
     })

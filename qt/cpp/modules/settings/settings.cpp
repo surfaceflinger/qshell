@@ -50,8 +50,8 @@ Settings::Settings(QWidget *parent)
     idle_->setText(tr("Idle inhibitor"));
     idle_->setIcon(themedIcon(activeTextColor(this),
                               16,
-                              {QStringLiteral("system-suspend-uninhibited-symbolic"),
-                               QStringLiteral("preferences-desktop-screensaver")}));
+                              {QStringLiteral("preferences-desktop-screensaver"),
+                               QStringLiteral("system-suspend-uninhibited-symbolic")}));
     toggles->addStretch(1);
     toggles->addWidget(airplane_);
     toggles->addWidget(idle_);
@@ -171,7 +171,7 @@ void Settings::setIdle(const ToggleState &state)
                                   : QStringLiteral("system-suspend-uninhibited-symbolic");
     idle_->setIcon(themedIcon(activeTextColor(this),
                               16,
-                              {name, QStringLiteral("preferences-desktop-screensaver")}));
+                              {QStringLiteral("preferences-desktop-screensaver"), name}));
 }
 
 void Settings::setPowerProfile(const QString &profile)

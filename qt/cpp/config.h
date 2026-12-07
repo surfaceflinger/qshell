@@ -14,6 +14,9 @@ struct AppConfig
     QString vpn_more_cmd;
     QString bluetooth_more_cmd;
     QString audio_sinks_more_cmd;
+    bool media_menu_visualizer = false;
+    int media_visualizer_framerate = 30;
+    bool notifications_grouped = false;
 };
 
 extern AppConfig config;

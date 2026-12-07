@@ -8,8 +8,8 @@ complete parity, where ashell exposes them.
 
 ### Bar modules
 
-- [ ] MediaPlayer cava visualizer (`menu_visualizer = true`).
-- [ ] Notification grouping (`grouped = true`); toasts and history currently keep one card per notification id.
+- [x] MediaPlayer cava visualizer (`menu_visualizer = true`).
+- [x] Notification grouping (`grouped = true`) in the notification menu.
 
 ### Settings popup
 
