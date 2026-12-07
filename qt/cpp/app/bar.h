@@ -56,6 +56,7 @@ public:
     void setPrivacy(const QJsonObject &data);
     void setDnd(bool on);
     void setBrightness(int value, int maximum, bool ddc);
+    void applyConfig();
     void showWifiPassword(qint64 id, const QString &ssid);
     bool settingsVisible() const;
 

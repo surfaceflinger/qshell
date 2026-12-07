@@ -17,6 +17,7 @@ public:
     explicit Tempo(QWidget *parent = nullptr);
 
     void setWeather(const QJsonObject &data);
+    void applyConfig();
 
     std::function<void(QWidget *popup, QWidget *anchor)> onOpenPopup;
 

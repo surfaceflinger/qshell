@@ -196,6 +196,19 @@ void Tempo::setWeather(const QJsonObject &data)
     }
 }
 
+void Tempo::applyConfig()
+{
+    updateBarDisplay();
+    if (popup_ && popup_->isVisible() && weatherPanel_) {
+        const bool showWeather = config.tempo_has_weather;
+        weatherPanel_->setVisible(showWeather);
+        if (showWeather) {
+            rebuildWeather();
+        }
+        popup_->adjustSize();
+    }
+}
+
 void Tempo::updateClock()
 {
     const QDateTime now = QDateTime::currentDateTimeUtc().toLocalTime();

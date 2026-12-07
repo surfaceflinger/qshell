@@ -33,6 +33,7 @@ public:
     ~MediaPlayer() override;
 
     void setData(const QJsonObject &player);
+    void applyConfig();
 
     std::function<void(QWidget *popup, QWidget *anchor)> onOpenPopup;
 
@@ -42,6 +43,7 @@ protected:
 private:
     void showPopup();
     void updatePopup();
+    void updateBarIndicator();
     void syncVisualizer();
     void startVisualizer();
     void stopVisualizer();
@@ -70,6 +72,11 @@ private:
     QString artUrl_;
     QPixmap artwork_;
     QPixmap roundedArtwork_;
+    QPixmap coverIconPixmap_;
+    quint64 artworkGen_ = 0;
+    QString lastBarFormat_;
+    QString lastBarText_;
+    quint64 lastBarCoverGen_ = 0;
     QPointer<QNetworkReply> artworkReply_;
     QNetworkAccessManager *network_ = nullptr;
     std::optional<bool> lastPlaying_ = std::nullopt;
@@ -77,6 +84,7 @@ private:
     bool canGoNext_ = false;
     bool canGoPrevious_ = false;
     QProcess *cava_ = nullptr;
+    int cavaFramerate_ = 0;
     std::unique_ptr<QTemporaryFile> cavaConfig_;
     QByteArray cavaBuffer_;
     QVector<quint8> lastVisualizerFrame_;

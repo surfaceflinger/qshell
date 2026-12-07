@@ -46,6 +46,7 @@ Osd::Osd(QScreen *screen)
     bar_ = new QProgressBar(frame);
     bar_->setTextVisible(false);
     percent_ = new QLabel(frame);
+    percent_->setTextFormat(Qt::PlainText);
     percent_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     percent_->setMinimumWidth(fontMetrics().horizontalAdvance(tr("Muted")) + 8);
     detail->addWidget(bar_, 1);
@@ -88,14 +89,11 @@ void Osd::showVolume(int volume, int maximum, bool muted)
     if (muted) {
         name = QStringLiteral("audio-volume-muted");
     }
-    icon_->setPixmap(
-        themedIcon(activeTextColor(this), 28, {name, name + QStringLiteral("-symbolic")})
-            .pixmap(28, 28));
-    bar_->setRange(0, safeMax);
-    bar_->setValue(clamped);
-    bar_->setEnabled(!muted);
-    percent_->setText(muted ? tr("Muted") : QStringLiteral("%1%").arg(clamped));
-    present();
+    showLevel({name, name + QStringLiteral("-symbolic")},
+              clamped,
+              safeMax,
+              !muted,
+              muted ? tr("Muted") : QStringLiteral("%1%").arg(clamped));
 }
 
 void Osd::showBrightness(int value, int maximum)
@@ -106,16 +104,11 @@ void Osd::showBrightness(int value, int maximum)
     const int clamped = std::clamp(value, 0, maximum);
     const int percent = static_cast<int>(std::lround(clamped * 100.0 / maximum));
     const QString name = QStringLiteral("brightness-high");
-    icon_->setPixmap(themedIcon(activeTextColor(this),
-                                28,
-                                {name, name + QStringLiteral("-symbolic"),
-                                 QStringLiteral("video-display")})
-                         .pixmap(28, 28));
-    bar_->setRange(0, 100);
-    bar_->setValue(percent);
-    bar_->setEnabled(true);
-    percent_->setText(QStringLiteral("%1%").arg(percent).toHtmlEscaped());
-    present();
+    showLevel({name, name + QStringLiteral("-symbolic"), QStringLiteral("video-display")},
+              percent,
+              100,
+              true,
+              QStringLiteral("%1%").arg(percent));
 }
 
 void Osd::showMicrophone(int volume, int maximum, bool muted)
@@ -124,13 +117,55 @@ void Osd::showMicrophone(int volume, int maximum, bool muted)
     const int clamped = std::clamp(volume, 0, safeMax);
     const QString name = muted ? QStringLiteral("microphone-sensitivity-muted")
                                : QStringLiteral("audio-input-microphone");
-    icon_->setPixmap(
-        themedIcon(activeTextColor(this), 28, {name, name + QStringLiteral("-symbolic")})
-            .pixmap(28, 28));
-    bar_->setRange(0, safeMax);
-    bar_->setValue(clamped);
-    bar_->setEnabled(!muted);
-    percent_->setText(muted ? tr("Muted") : QStringLiteral("%1%").arg(clamped));
+    showLevel({name, name + QStringLiteral("-symbolic")},
+              clamped,
+              safeMax,
+              !muted,
+              muted ? tr("Muted") : QStringLiteral("%1%").arg(clamped));
+}
+
+void Osd::showLevel(const QStringList &iconNames,
+                    int value,
+                    int maximum,
+                    bool enabled,
+                    const QString &label)
+{
+    icon_->setPixmap(themedIcon(activeTextColor(this), 28, iconNames).pixmap(28, 28));
+    bar_->setVisible(true);
+    bar_->setRange(0, maximum);
+    bar_->setValue(value);
+    bar_->setEnabled(enabled);
+    percent_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    // percent_ uses Qt::PlainText, so rich-text injection cannot occur.
+    percent_->setText(label); // NOLINT(custom-qt-kde-lint-qlabel-qmessagebox-unescaped-rich-text)
+    present();
+}
+
+void Osd::showAirplane(bool on)
+{
+    const QString symbolic = on ? QStringLiteral("network-flightmode-on-symbolic")
+                                : QStringLiteral("network-flightmode-off-symbolic");
+    showToggle({symbolic,
+                QStringLiteral("airplane-mode-symbolic"),
+                QStringLiteral("airplane-mode")},
+               on ? tr("Airplane on") : tr("Airplane off"));
+}
+
+void Osd::showIdle(bool on)
+{
+    const QString symbolic = on ? QStringLiteral("system-suspend-inhibited-symbolic")
+                                : QStringLiteral("system-suspend-uninhibited-symbolic");
+    showToggle({QStringLiteral("preferences-desktop-screensaver"), symbolic},
+               on ? tr("Idle inhibitor on") : tr("Idle inhibitor off"));
+}
+
+void Osd::showToggle(const QStringList &iconNames, const QString &label)
+{
+    icon_->setPixmap(themedIcon(activeTextColor(this), 28, iconNames).pixmap(28, 28));
+    bar_->setVisible(false);
+    percent_->setAlignment(Qt::AlignCenter);
+    // percent_ uses Qt::PlainText, so rich-text injection cannot occur.
+    percent_->setText(label); // NOLINT(custom-qt-kde-lint-qlabel-qmessagebox-unescaped-rich-text)
     present();
 }
 

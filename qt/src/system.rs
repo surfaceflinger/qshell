@@ -151,6 +151,17 @@ pub fn toggle_idle() {
     set_idle(!IDLE_ON.load(Ordering::Relaxed));
 }
 
+pub fn set_power_profile_name(name: &str) -> bool {
+    let code = match name {
+        "power-saver" => 0,
+        "balanced" => 1,
+        "performance" => 2,
+        _ => return false,
+    };
+    set_power_profile(code);
+    true
+}
+
 pub fn set_power_profile(profile: u8) {
     let profile = match profile {
         0 => PowerProfile::PowerSaver,

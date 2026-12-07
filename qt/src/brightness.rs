@@ -177,6 +177,42 @@ pub async fn set(value: u32) {
     }
 }
 
+pub async fn set_percent(percent: u32) {
+    let pct = percent.min(100);
+    let has_service = BACKLIGHT.lock().unwrap().is_some();
+    if has_service {
+        let max = *BACKLIGHT_MAX.lock().unwrap();
+        if max == 0 {
+            return;
+        }
+        let min = backlight_min(max);
+        let value =
+            min + ((f64::from(pct) * f64::from(max.saturating_sub(min))) / 100.0).round() as u32;
+        set(value).await;
+        return;
+    }
+
+    if let Some(bus) = DDC_BUS.get() {
+        let cached_max = DDC_MAX.get().copied();
+        let max = match cached_max {
+            Some(max) => Some(max),
+            None => {
+                let bus = bus.clone();
+                tokio::task::spawn_blocking(move || read_ddc(&bus).map(|(_, max)| max))
+                    .await
+                    .ok()
+                    .flatten()
+            }
+        };
+        if let Some(max) = max
+            && let Some(tx) = DDC_TX.get()
+        {
+            let value = ((f64::from(pct) * f64::from(max)) / 100.0).round() as u32;
+            let _ = tx.send(DdcRequest::Set(value)).await;
+        }
+    }
+}
+
 pub async fn adjust(up: bool) {
     let service = BACKLIGHT.lock().unwrap().clone();
     if let Some(service) = service {

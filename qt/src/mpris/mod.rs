@@ -6,7 +6,11 @@ use std::{
 
 use anyhow::Context;
 use serde::Serialize;
-use zbus::{Connection, OwnedVariant, Proxy, fdo::DBusProxy};
+use zbus::{
+    Connection, OwnedVariant, Proxy,
+    fdo::{DBusProxy, PropertiesProxy},
+    names::InterfaceName,
+};
 
 use crate::EventFn;
 
@@ -43,6 +47,11 @@ struct MediaMessage {
 }
 
 static CONNECTION: OnceLock<Mutex<Option<Connection>>> = OnceLock::new();
+static ACTIVE_SERVICE: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn active_service() -> Option<String> {
+    ACTIVE_SERVICE.lock().unwrap().clone()
+}
 
 fn connection_slot() -> &'static Mutex<Option<Connection>> {
     CONNECTION.get_or_init(|| Mutex::new(None))
@@ -81,7 +90,8 @@ pub async fn run(cb: EventFn) {
                 .cloned();
                 let chosen_service = chosen.as_ref().map(|player| player.service.clone());
                 if chosen_service != selected_service {
-                    selected_service = chosen_service;
+                    selected_service = chosen_service.clone();
+                    *ACTIVE_SERVICE.lock().unwrap() = chosen_service;
                     last_playing_at = Instant::now();
                 }
                 if chosen != last {
@@ -160,56 +170,88 @@ async fn read_players() -> anyhow::Result<Vec<PlayerData>> {
 }
 
 async fn read_player(connection: &Connection, service: &str) -> anyhow::Result<PlayerData> {
-    let player = Proxy::new(connection, service, OBJECT_PATH, PLAYER_INTERFACE).await?;
-    let root = Proxy::new(connection, service, OBJECT_PATH, ROOT_INTERFACE).await?;
+    let props_proxy = PropertiesProxy::new(connection, service, OBJECT_PATH).await?;
+    let player_iface = InterfaceName::from_static_str_unchecked(PLAYER_INTERFACE);
+    let props: HashMap<String, OwnedVariant> = props_proxy.get_all(player_iface.clone()).await?;
 
-    let status: String = player.get_property("PlaybackStatus").await?;
-    let metadata: HashMap<String, OwnedVariant> = player.get_property("Metadata").await?;
-    let identity: String = root
-        .get_property("Identity")
+    let status: String = prop_value(&props, "PlaybackStatus").context("PlaybackStatus")?;
+    let metadata: HashMap<String, OwnedVariant> =
+        prop_value(&props, "Metadata").unwrap_or_default();
+    let identity: String = props_proxy
+        .get(
+            InterfaceName::from_static_str_unchecked(ROOT_INTERFACE),
+            "Identity",
+        )
         .await
-        .unwrap_or_else(|_| service.to_string());
-    let position: i64 = player.get_property("Position").await.unwrap_or(0);
-    let length: i64 = metadata
+        .ok()
+        .and_then(|val| String::try_from(val).ok())
+        .unwrap_or_else(|| service.to_string());
+    let position: i64 = match prop_value(&props, "Position") {
+        Some(pos) => pos,
+        None => props_proxy
+            .get(player_iface, "Position")
+            .await
+            .ok()
+            .and_then(|val| i64::try_from(val).ok())
+            .unwrap_or(0),
+    };
+    let length: u64 = metadata
         .get("mpris:length")
-        .and_then(|value| value.clone().try_into().ok())
+        .and_then(|value| {
+            i64::try_from(value.clone())
+                .ok()
+                .map(|n| n.max(0) as u64)
+                .or_else(|| u64::try_from(value.clone()).ok())
+        })
         .unwrap_or(0);
+
+    let artists = metadata
+        .get("xesam:artist")
+        .and_then(|value| {
+            Vec::<String>::try_from(value.clone())
+                .ok()
+                .map(|list| list.join(", "))
+                .or_else(|| String::try_from(value.clone()).ok())
+        })
+        .unwrap_or_default();
 
     Ok(PlayerData {
         service: service.to_string(),
         identity,
         title: metadata
             .get("xesam:title")
-            .and_then(|value| value.clone().try_into().ok())
+            .and_then(|value| String::try_from(value.clone()).ok())
             .unwrap_or_default(),
-        artists: metadata
-            .get("xesam:artist")
-            .and_then(|value| value.clone().try_into().ok())
-            .map(|artists: Vec<String>| artists.join(", "))
-            .unwrap_or_default(),
+        artists,
         album: metadata
             .get("xesam:album")
-            .and_then(|value| value.clone().try_into().ok())
+            .and_then(|value| String::try_from(value.clone()).ok())
             .unwrap_or_default(),
         art_url: metadata
             .get("mpris:artUrl")
-            .and_then(|value| value.clone().try_into().ok()),
+            .and_then(|value| String::try_from(value.clone()).ok()),
         status: match status.as_str() {
+            "Playing" => "playing",
             "Paused" => "paused",
-            "Stopped" => "stopped",
-            _ => "playing",
+            _ => "stopped",
         },
-        volume: player
-            .get_property::<f64>("Volume")
-            .await
-            .ok()
+        volume: prop_value::<f64>(&props, "Volume")
             .map(|volume| (volume * 100.0).round().clamp(0.0, 100.0) as u8),
         position: position.max(0) as u64 / 1_000_000,
-        length: length.max(0) as u64 / 1_000_000,
-        can_control: player.get_property("CanControl").await.unwrap_or(false),
-        can_go_next: player.get_property("CanGoNext").await.unwrap_or(false),
-        can_go_previous: player.get_property("CanGoPrevious").await.unwrap_or(false),
+        length: length / 1_000_000,
+        can_control: prop_value(&props, "CanControl").unwrap_or(false),
+        can_go_next: prop_value(&props, "CanGoNext").unwrap_or(false),
+        can_go_previous: prop_value(&props, "CanGoPrevious").unwrap_or(false),
     })
+}
+
+fn prop_value<T>(props: &HashMap<String, OwnedVariant>, key: &str) -> Option<T>
+where
+    T: TryFrom<OwnedVariant>,
+{
+    props
+        .get(key)
+        .and_then(|value| T::try_from(value.clone()).ok())
 }
 
 fn emit(cb: EventFn, player: &Option<PlayerData>) {

@@ -79,6 +79,7 @@ dependencies = [
  "cc",
  "chrono",
  "futures",
+ "inotify",
  "log",
  "niri-ipc",
  "serde",

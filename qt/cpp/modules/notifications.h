@@ -24,6 +24,7 @@ public:
 
     void setData(const QJsonArray &items);
     void setDnd(bool on);
+    void applyConfig();
 
     std::function<void(QWidget *popup, QWidget *anchor)> onOpenPopup;
     std::function<void(bool)> onDndChanged;

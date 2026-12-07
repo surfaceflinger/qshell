@@ -228,6 +228,9 @@ void MediaPlayer::setData(const QJsonObject &player)
     service_ = player.value("service").toString();
     if (service_.isEmpty()) {
         status_.clear();
+        lastBarFormat_.clear();
+        lastBarText_.clear();
+        lastBarCoverGen_ = 0;
         button_->setVisible(false);
         if (popup_) {
             popup_->hide();
@@ -252,9 +255,96 @@ void MediaPlayer::setData(const QJsonObject &player)
     button_->setToolTip(tooltip);
     button_->setVisible(true);
     loadArtwork(player.value("art_url").toString());
+    updateBarIndicator();
 
     updatePopup();
     syncVisualizer();
+}
+
+void MediaPlayer::applyConfig()
+{
+    updateBarIndicator();
+    syncVisualizer();
+}
+
+void MediaPlayer::updateBarIndicator()
+{
+    if (service_.isEmpty()) {
+        return;
+    }
+
+    QStringList parts;
+    for (const QString &field : config.media_indicator_fields) {
+        QString value;
+        if (field == QLatin1String("Artist")) {
+            value = data_.value("artists").toString();
+        } else if (field == QLatin1String("Title")) {
+            value = data_.value("title").toString();
+        } else if (field == QLatin1String("Album")) {
+            value = data_.value("album").toString();
+        }
+        if (!value.isEmpty()) {
+            parts.append(value);
+        }
+    }
+    QString text = parts.join(QStringLiteral(" - "));
+    if (text.isEmpty()) {
+        text = data_.value("title").toString();
+    }
+    if (text.isEmpty()) {
+        text = data_.value("identity").toString();
+    }
+    if (text.isEmpty()) {
+        text = tr("Media player");
+    }
+    const int maxLen = (std::max)(1, config.media_max_text_length);
+    if (text.size() > maxLen) {
+        text = text.left((std::max)(1, maxLen - 1)) + QStringLiteral("…");
+    }
+
+    const QString &fmt = config.media_indicator_format;
+    const bool usesCover = (fmt == QLatin1String("Cover") || fmt == QLatin1String("CoverAndText"));
+    const quint64 coverGen = usesCover ? artworkGen_ : 0;
+    if (fmt == lastBarFormat_ && text == lastBarText_ && coverGen == lastBarCoverGen_) {
+        return;
+    }
+    lastBarFormat_ = fmt;
+    lastBarText_ = text;
+    lastBarCoverGen_ = coverGen;
+
+    const bool needsTextOnly = (fmt == QLatin1String("Text") || fmt == QLatin1String("Title"));
+    QIcon mediaIcon;
+    if (!needsTextOnly && (!usesCover || artwork_.isNull())) {
+        mediaIcon = themedIcon(activeTextColor(this),
+                               16,
+                               {QStringLiteral("audio-x-generic"),
+                                QStringLiteral("audio-x-generic-symbolic"),
+                                QStringLiteral("media-playback-start")});
+    }
+    QIcon coverIcon;
+    if (usesCover) {
+        if (artwork_.isNull()) {
+            coverIcon = mediaIcon;
+        } else {
+            if (coverIconPixmap_.isNull()) {
+                coverIconPixmap_ = artwork_.scaled(18,
+                                                   18,
+                                                   Qt::KeepAspectRatioByExpanding,
+                                                   Qt::SmoothTransformation);
+            }
+            coverIcon = QIcon(coverIconPixmap_);
+        }
+    }
+
+    const bool showText = (fmt != QLatin1String("Icon") && fmt != QLatin1String("Cover"));
+    const QIcon icon = usesCover ? coverIcon : mediaIcon;
+    auto style = showText ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly;
+    if (needsTextOnly) {
+        style = Qt::ToolButtonTextOnly;
+    }
+    button_->setIcon(needsTextOnly ? QIcon() : icon);
+    button_->setText(showText ? text : QString());
+    button_->setToolButtonStyle(style);
 }
 
 void MediaPlayer::showPopup()
@@ -505,11 +595,13 @@ void MediaPlayer::syncVisualizer()
 
 void MediaPlayer::startVisualizer()
 {
-    if (cava_ && cava_->state() != QProcess::NotRunning) {
-        return;
-    }
-
     const int framerate = std::clamp(config.media_visualizer_framerate, 1, 144);
+    if (cava_ && cava_->state() != QProcess::NotRunning) {
+        if (cavaFramerate_ == framerate) {
+            return;
+        }
+        stopVisualizer();
+    }
     auto tempConfig =
         std::make_unique<QTemporaryFile>(QDir::tempPath() + QStringLiteral("/ashell_cava_XXXXXX.cfg"));
     if (!tempConfig->open()) {
@@ -547,6 +639,7 @@ void MediaPlayer::startVisualizer()
 
     cavaBuffer_.clear();
     lastVisualizerFrame_.clear();
+    cavaFramerate_ = framerate;
     cava_->start(QStringLiteral("cava"), {QStringLiteral("-p"), cavaConfig_->fileName()});
 }
 
@@ -559,6 +652,7 @@ void MediaPlayer::stopVisualizer()
             cava_->waitForFinished(150);
         }
     }
+    cavaFramerate_ = 0;
     cavaConfig_ = nullptr;
     cavaBuffer_.clear();
     lastVisualizerFrame_.clear();
@@ -630,6 +724,8 @@ void MediaPlayer::loadArtwork(const QString &url)
     artUrl_ = url;
     artwork_ = QPixmap();
     roundedArtwork_ = QPixmap();
+    coverIconPixmap_ = QPixmap();
+    ++artworkGen_;
 
     if (url.isEmpty()) {
         if (popup_ && popup_->isVisible()) {
@@ -644,6 +740,7 @@ void MediaPlayer::loadArtwork(const QString &url)
             && url.left(comma).contains(QLatin1String(";base64"))) {
             artwork_ = decodeArtwork(
                 QByteArray::fromBase64(url.mid(comma + 1).toLatin1()));
+            ++artworkGen_;
         }
         if (popup_ && popup_->isVisible()) {
             updatePopup();
@@ -679,10 +776,15 @@ void MediaPlayer::loadArtwork(const QString &url)
                 && reply->bytesAvailable() <= MAX_ARTWORK_BYTES) {
                 artwork_ = decodeArtwork(reply->readAll());
                 roundedArtwork_ = QPixmap();
+                coverIconPixmap_ = QPixmap();
+                ++artworkGen_;
             }
             reply->deleteLater();
-            if (popup_ && popup_->isVisible() && url == artUrl_) {
-                updatePopup();
+            if (url == artUrl_) {
+                updateBarIndicator();
+                if (popup_ && popup_->isVisible()) {
+                    updatePopup();
+                }
             }
         });
         return;
@@ -701,8 +803,10 @@ void MediaPlayer::loadArtwork(const QString &url)
         const QImage image = reader.read();
         if (!image.isNull()) {
             artwork_ = QPixmap::fromImage(image);
+            ++artworkGen_;
         }
     }
+    updateBarIndicator();
     if (popup_ && popup_->isVisible()) {
         updatePopup();
     }

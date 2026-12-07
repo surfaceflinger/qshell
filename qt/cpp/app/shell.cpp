@@ -61,12 +61,28 @@ void Shell::handleEvent(const QByteArray &json)
         for (const auto &bar : bars_) {
             bar->setAirplane({.on = on, .enabled = canChange});
         }
+        if (!airplaneSeen_) {
+            airplaneSeen_ = true;
+        } else if (on != lastAirplaneOn_ && !anyPopupOpen() && !suppressOsd()) {
+            if (Osd *target = osd()) {
+                target->showAirplane(on);
+            }
+        }
+        lastAirplaneOn_ = on;
     } else if (type == "idle") {
         const bool on = event.value("on").toBool();
         const bool available = event.value("available").toBool();
         for (const auto &bar : bars_) {
             bar->setIdle({.on = on, .enabled = available});
         }
+        if (!idleSeen_) {
+            idleSeen_ = true;
+        } else if (on != lastIdleOn_ && !anyPopupOpen() && !suppressOsd()) {
+            if (Osd *target = osd()) {
+                target->showIdle(on);
+            }
+        }
+        lastIdleOn_ = on;
     } else if (type == "power") {
         const QString profile = event.value("profile").toString();
         const QJsonValue battery = event.value("battery");
@@ -130,13 +146,24 @@ void Shell::handleEvent(const QByteArray &json)
             return;
         }
 
-        const bool popupOpen = std::ranges::any_of(bars_, [](const auto &bar) {
-            return bar->settingsVisible();
-        });
-        if (!popupOpen) {
+        if (!anyPopupOpen() && !suppressOsd()) {
             if (Osd *target = osd()) {
                 target->showBrightness(value, maximum);
             }
+        }
+    } else if (type == "suppress_osd") {
+        suppressOsdMs_ = event.value("ms").toInteger(800);
+        suppressOsdTimer_.start();
+    } else if (type == "visibility") {
+        barsVisible_ =
+            event.contains("visible") ? event.value("visible").toBool() : !barsVisible_;
+        for (const auto &bar : bars_) {
+            bar->setVisible(barsVisible_);
+        }
+    } else if (type == "config") {
+        applyConfigJson(event);
+        for (const auto &bar : bars_) {
+            bar->applyConfig();
         }
     }
 }
@@ -177,25 +204,38 @@ void Shell::handleAudio(const QJsonObject &event)
         bar->setAudio(state);
     }
 
-    const bool popupOpen = std::ranges::any_of(bars_, [](const auto &bar) {
-        return bar->settingsVisible();
-    });
+    const bool popupOpen = anyPopupOpen();
 
     if (!audioSeen_) {
         audioSeen_ = true;
-    } else if (!popupOpen && (volume != lastVolume_ || sinkMuted != lastSinkMuted_)) {
+    } else if (!popupOpen && !suppressOsd()
+               && (volume != lastVolume_ || sinkMuted != lastSinkMuted_)) {
         if (Osd *target = osd()) {
             target->showVolume(volume, maximum, sinkMuted);
         }
-    } else if (!popupOpen && sourceMuted != lastSourceMuted_) {
+    } else if (!popupOpen && !suppressOsd()
+               && (sourceVolume != lastSourceVolume_ || sourceMuted != lastSourceMuted_)) {
         if (Osd *target = osd()) {
             target->showMicrophone(sourceVolume, maximum, sourceMuted);
         }
     }
 
     lastVolume_ = volume;
+    lastSourceVolume_ = sourceVolume;
     lastSinkMuted_ = sinkMuted;
     lastSourceMuted_ = sourceMuted;
+}
+
+bool Shell::anyPopupOpen() const
+{
+    return std::ranges::any_of(bars_, [](const auto &bar) {
+        return bar->settingsVisible();
+    });
+}
+
+bool Shell::suppressOsd() const
+{
+    return suppressOsdTimer_.isValid() && suppressOsdTimer_.elapsed() < suppressOsdMs_;
 }
 
 Osd *Shell::osd()
@@ -229,7 +269,7 @@ void Shell::addBar(QScreen *screen)
     };
     bars_.push_back(std::move(bar));
     bars_.back()->setDnd(dnd_);
-    bars_.back()->show();
+    bars_.back()->setVisible(barsVisible_);
 }
 
 void Shell::removeBar(QScreen *screen)

@@ -48,6 +48,8 @@ pub extern "C" fn ashell_qt_core_start(cb: EventFn) {
     runtime().spawn(notifications::run(cb));
     runtime().spawn(tray::run(cb));
     runtime().spawn(weather::run(cb));
+    runtime().spawn(config::watch(cb));
+    runtime().spawn(ipc::serve(cb));
 }
 
 #[unsafe(no_mangle)]

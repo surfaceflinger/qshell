@@ -14,6 +14,7 @@
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QImage>
 #include <QLabel>
 #include <QLayoutItem>
 #include <QPainter>
@@ -57,6 +58,30 @@ QIcon notificationIcon(const QJsonObject &item, const QColor &color, int size)
         const QIcon icon(path);
         if (!icon.isNull()) {
             return icon;
+        }
+    }
+
+    const QJsonObject rgbaObj = item.value("icon_rgba").toObject();
+    if (!rgbaObj.isEmpty()) {
+        constexpr int MAX_ICON_DIMENSION = 4096;
+        const int width = rgbaObj.value("width").toInt();
+        const int height = rgbaObj.value("height").toInt();
+        if (width > 0 && height > 0 && width <= MAX_ICON_DIMENSION
+            && height <= MAX_ICON_DIMENSION) {
+            const qsizetype expected = static_cast<qsizetype>(width) * height * 4;
+            const QString encoded = rgbaObj.value("data").toString();
+            if (encoded.size() <= ((((expected + 2) / 3) * 4) + 4)) {
+                const QByteArray rgba = QByteArray::fromBase64(encoded.toLatin1());
+                if (rgba.size() == expected) {
+                    const QImage image(reinterpret_cast<const uchar *>(rgba.constData()),
+                                       width,
+                                       height,
+                                       static_cast<qsizetype>(width) * 4,
+                                       QImage::Format_RGBA8888);
+                    return {QPixmap::fromImage(
+                        image.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation))};
+                }
+            }
         }
     }
 
@@ -388,6 +413,13 @@ void Notifications::setDnd(bool on)
     }
     updateIndicator();
     updateDndButton();
+}
+
+void Notifications::applyConfig()
+{
+    if (popup_ && popup_->isVisible()) {
+        rebuildPopup();
+    }
 }
 
 void Notifications::updateDndButton()

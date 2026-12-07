@@ -1,4 +1,4 @@
-use std::{env, ffi::CString};
+use std::{env, ffi::CString, sync::Arc};
 
 use ashell_services::weather::{
     TemperatureUnit, Weather, WeatherData, WeatherLocation, WeatherQuery, WindSpeedUnit,
@@ -62,12 +62,83 @@ struct DayPayload {
 }
 
 pub async fn run(cb: EventFn) {
-    let cfg = config::get();
-    let Some(loc) = cfg.tempo_weather_location.as_ref() else {
-        log::info!("tempo weather_location not set, weather module idle");
-        return;
-    };
+    let mut rx = config::subscribe();
 
+    loop {
+        let current_cfg = rx.borrow_and_update().clone();
+        let Some((query, temp_unit, wind_unit)) = build_query(&current_cfg) else {
+            log::info!("tempo weather_location not set, weather module idle");
+            if rx.changed().await.is_err() {
+                return;
+            }
+            continue;
+        };
+
+        'stream: loop {
+            let reconnect = tokio::select! {
+                res = Weather::connect(query.clone()) => match res {
+                    Ok(weather) => {
+                        let mut updates = Box::pin(weather.updates());
+                        loop {
+                            tokio::select! {
+                                update = updates.next() => match update {
+                                    Some(Some(data)) => emit(cb, &data, temp_unit, wind_unit),
+                                    Some(None) => {}
+                                    None => break false,
+                                },
+                                changed = wait_query_change(&mut rx, &query) => {
+                                    if !changed {
+                                        return;
+                                    }
+                                    break 'stream;
+                                }
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        log::warn!("weather: {err:#}");
+                        false
+                    }
+                },
+                changed = wait_query_change(&mut rx, &query) => {
+                    if !changed {
+                        return;
+                    }
+                    break 'stream;
+                }
+            };
+
+            if !reconnect {
+                tokio::select! {
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(60)) => {}
+                    changed = wait_query_change(&mut rx, &query) => {
+                        if !changed {
+                            return;
+                        }
+                        break 'stream;
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn wait_query_change(
+    rx: &mut tokio::sync::watch::Receiver<Arc<config::Config>>,
+    current: &WeatherQuery,
+) -> bool {
+    loop {
+        if rx.changed().await.is_err() {
+            return false;
+        }
+        if build_query(&rx.borrow()).as_ref().map(|q| &q.0) != Some(current) {
+            return true;
+        }
+    }
+}
+
+fn build_query(cfg: &config::Config) -> Option<(WeatherQuery, &'static str, &'static str)> {
+    let loc = cfg.tempo_weather_location.as_ref()?;
     let location = match loc {
         TempoLocation::Current => WeatherLocation::Current,
         TempoLocation::City(city) => WeatherLocation::City(city.clone()),
@@ -105,20 +176,7 @@ pub async fn run(cb: EventFn) {
         WindSpeedUnit::Ms => "m/s",
     };
 
-    loop {
-        match Weather::connect(query.clone()).await {
-            Ok(weather) => {
-                let mut updates = Box::pin(weather.updates());
-                while let Some(update) = updates.next().await {
-                    if let Some(data) = update {
-                        emit(cb, &data, temp_unit, wind_unit);
-                    }
-                }
-            }
-            Err(err) => log::warn!("weather: {err:#}"),
-        }
-        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-    }
+    Some((query, temp_unit, wind_unit))
 }
 
 fn emit(cb: EventFn, data: &WeatherData, temp_unit: &'static str, wind_unit: &'static str) {

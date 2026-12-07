@@ -29,12 +29,12 @@ complete parity, where ashell exposes them.
 ### Indicators and OSD
 
 - [x] Battery bar format: default is `IconAndPercentage`.
-- [ ] Airplane and idle-inhibitor OSD feedback.
+- [x] Airplane and idle-inhibitor OSD feedback.
 
 ### Behavior
 
 - [ ] Animations (`animations.enabled = true`). Ensure QT native.
-- [ ] Config hot reload; the config is currently read once at startup.
+- [x] Config hot reload (`inotify` + `load-config` IPC).
 
 ### Deployment
 
@@ -87,7 +87,7 @@ intentionally not shown.
 
 ### Infrastructure
 
-- [ ] Full IPC command and event set (brightness, power profile, media, notifications, etc.).
+- [x] Full IPC command and event set (brightness, power profile, media, notifications, visibility, config reload, `--no-osd`).
 - [ ] Translations/i18n.
-- [ ] Full tray/notification/media D-Bus coverage, including edge cases.
+- [x] Full tray/notification/media D-Bus coverage, including edge cases.
 - [ ] Multi-monitor behavior beyond bars: OSD target screen, workspace filtering, per-output state.

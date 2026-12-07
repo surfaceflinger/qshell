@@ -3,6 +3,7 @@
 #include "components/icons.h"
 #include "components/indicator_button.h"
 #include "components/indicator_group.h"
+#include "config.h"
 #include "ffi.h"
 #include "modules/media_player.h"
 #include "modules/notifications.h"
@@ -458,6 +459,19 @@ void Bar::setDnd(bool on)
     notifications_->setDnd(on);
 }
 
+void Bar::applyConfig()
+{
+    if (mediaPlayer_) {
+        mediaPlayer_->applyConfig();
+    }
+    if (notifications_) {
+        notifications_->applyConfig();
+    }
+    if (clock_) {
+        clock_->applyConfig();
+    }
+}
+
 bool Bar::settingsVisible() const
 {
     return (settings_ && settings_->isVisible())
@@ -582,9 +596,15 @@ bool Bar::eventFilter(QObject *object, QEvent *event)
     }
 
     if (type == QEvent::KeyPress && activePopup_ && activePopup_->isVisible()) {
+        auto *widget = qobject_cast<QWidget *>(object);
+        if (!widget || (widget->window() != activePopup_ && widget->window() != this)) {
+            return QWidget::eventFilter(object, event);
+        }
         auto *key = static_cast<QKeyEvent *>(event);
         if (key->key() == Qt::Key_Escape) {
-            activePopup_->hide();
+            if (config.enable_esc_key) {
+                activePopup_->hide();
+            }
             event->accept();
             return true;
         }
