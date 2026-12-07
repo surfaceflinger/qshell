@@ -21,6 +21,16 @@ struct IconEntry {
 }
 
 impl IconEntry {
+    fn new(name: &str) -> Self {
+        Self {
+            name: name.into(),
+            normalized: match normalize_icon_name(name) {
+                Cow::Borrowed(_) => None,
+                Cow::Owned(normalized) => Some(normalized.into_boxed_str()),
+            },
+        }
+    }
+
     fn normalized(&self) -> &str {
         self.normalized.as_deref().unwrap_or(&self.name)
     }
@@ -31,16 +41,7 @@ static ICON_CACHE: LazyLock<RwLock<HashMap<String, Option<IconFile>>>> =
 static SYSTEM_ICON_ENTRIES: LazyLock<Vec<IconEntry>> = LazyLock::new(|| {
     load_system_icon_names()
         .iter()
-        .filter_map(|name| {
-            let name_str = name.to_str()?;
-            Some(IconEntry {
-                name: name_str.into(),
-                normalized: match normalize_icon_name(name_str) {
-                    Cow::Borrowed(_) => None,
-                    Cow::Owned(normalized) => Some(normalized.into_boxed_str()),
-                },
-            })
-        })
+        .filter_map(|name| name.to_str().map(IconEntry::new))
         .collect()
 });
 static DESKTOP_ICON_INDEX: LazyLock<HashMap<String, String>> =
@@ -164,6 +165,14 @@ fn lookup_icon(icon_name: &str) -> Option<IconFile> {
     }
     debug!("icon '{icon_name}': no desktop index match");
 
+    if let Some(candidate) = find_normalized_icon(icon_name)
+        && let Some(path) = lookup_in_theme(candidate)
+    {
+        debug!("icon '{icon_name}': normalized match '{candidate}' at {path:?}");
+        return Some(IconFile::from_path(path));
+    }
+    debug!("icon '{icon_name}': no normalized match");
+
     if let Some(candidates) = find_similar_icon(icon_name) {
         for candidate in candidates {
             debug!("icon '{icon_name}': similar candidate '{candidate}'");
@@ -172,15 +181,7 @@ fn lookup_icon(icon_name: &str) -> Option<IconFile> {
             }
         }
     }
-    debug!("icon '{icon_name}': no similar match");
-
-    if let Some(prefix_candidate) = prefix_match_icon(icon_name)
-        && let Some(path) = lookup_in_theme(&prefix_candidate)
-    {
-        debug!("icon '{icon_name}': prefix match '{prefix_candidate}' at {path:?}");
-        return Some(IconFile::from_path(path));
-    }
-    debug!("icon '{icon_name}': no prefix match — unresolved");
+    debug!("icon '{icon_name}': unresolved");
 
     None
 }
@@ -262,8 +263,31 @@ fn lookup_in_theme(icon_name: &str) -> Option<PathBuf> {
     }
 }
 
+fn find_normalized_icon(icon_name: &str) -> Option<&'static str> {
+    find_normalized_icon_in(icon_name, &SYSTEM_ICON_ENTRIES)
+}
+
+fn find_normalized_icon_in<'a>(icon_name: &str, entries: &'a [IconEntry]) -> Option<&'a str> {
+    let normalized = normalize_icon_name(icon_name);
+    if normalized.is_empty() {
+        return None;
+    }
+
+    entries
+        .iter()
+        .find(|entry| entry.normalized() == normalized.as_ref())
+        .map(|entry| entry.name.as_ref())
+}
+
 fn find_similar_icon(icon_name: &str) -> Option<Vec<Cow<'static, str>>> {
-    if SYSTEM_ICON_ENTRIES.is_empty() {
+    find_similar_icon_in(icon_name, &SYSTEM_ICON_ENTRIES)
+}
+
+fn find_similar_icon_in<'a>(
+    icon_name: &str,
+    entries: &'a [IconEntry],
+) -> Option<Vec<Cow<'a, str>>> {
+    if entries.is_empty() {
         return None;
     }
 
@@ -273,9 +297,9 @@ fn find_similar_icon(icon_name: &str) -> Option<Vec<Cow<'static, str>>> {
         return None;
     }
     let normalized_no_separators = strip_icon_separators(normalized.as_ref());
-    let mut matches: Vec<Cow<'static, str>> = Vec::with_capacity(MAX_SIMILAR_ICON_CANDIDATES);
+    let mut matches: Vec<Cow<'a, str>> = Vec::with_capacity(MAX_SIMILAR_ICON_CANDIDATES);
 
-    for candidate in SYSTEM_ICON_ENTRIES.iter() {
+    for candidate in entries {
         let candidate_normalized = candidate.normalized();
         if candidate_normalized == normalized.as_ref() {
             continue;
@@ -321,36 +345,6 @@ fn strip_icon_separators(name: &str) -> Cow<'_, str> {
     }
 
     Cow::Owned(name.chars().filter(|ch| *ch != '-' && *ch != '_').collect())
-}
-
-fn prefix_match_icon(icon_name: &str) -> Option<Cow<'static, str>> {
-    if SYSTEM_ICON_ENTRIES.is_empty() {
-        return None;
-    }
-
-    let normalized = normalize_icon_name(icon_name);
-
-    if let Some(exact) = SYSTEM_ICON_ENTRIES
-        .iter()
-        .find(|entry| entry.normalized() == normalized.as_ref())
-    {
-        return Some(Cow::Borrowed(&exact.name));
-    }
-
-    let mut candidates: Vec<_> = SYSTEM_ICON_ENTRIES.iter().collect();
-    for (idx, ch) in normalized.chars().enumerate() {
-        candidates.retain(|entry| entry.normalized().chars().nth(idx) == Some(ch));
-
-        if candidates.len() == 1 {
-            return Some(Cow::Borrowed(&candidates[0].name));
-        }
-
-        if candidates.is_empty() {
-            break;
-        }
-    }
-
-    candidates.first().map(|entry| Cow::Borrowed(&*entry.name))
 }
 
 fn find_desktop_icon(icon_name: &str) -> Option<PathBuf> {
@@ -556,10 +550,29 @@ fn icon_directories() -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::{
-        IconFile, desktop_entry_keys, find_similar_icon, get_icon_from_file, get_icon_from_name,
-        is_safe_icon_name, normalize_icon_name, strip_icon_separators, theme_icon_path,
+        IconEntry, IconFile, desktop_entry_keys, find_normalized_icon_in, find_similar_icon,
+        find_similar_icon_in, get_icon_from_file, get_icon_from_name, is_safe_icon_name,
+        normalize_icon_name, strip_icon_separators, theme_icon_path,
     };
     use std::path::Path;
+
+    #[test]
+    fn shared_reverse_dns_prefix_does_not_match_unrelated_app() {
+        let entries = [
+            IconEntry::new("com.mitchellh.ghostty"),
+            IconEntry::new("org-telegram-desktop"),
+        ];
+
+        assert_eq!(
+            find_normalized_icon_in("com.mojang.minecraft", &entries),
+            None
+        );
+        assert_eq!(find_similar_icon_in("com.mojang.minecraft", &entries), None);
+        assert_eq!(
+            find_normalized_icon_in("org.telegram.desktop", &entries),
+            Some("org-telegram-desktop")
+        );
+    }
 
     #[test]
     fn desktop_entry_keys_skip_action_groups() {
